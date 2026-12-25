@@ -4,6 +4,7 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import Lenis from 'lenis';
 import { initIntro } from './intro.js';
 import { initHero, initOutro } from './hero.js';
+import { initForestAmbient } from './forest-ambient.js';
 import { createAmbience } from './ambience.js';
 import { createAudioTap } from './audio-level.js';
 
@@ -36,11 +37,13 @@ if (!reduced) {
 
 initHero(reduced, energy);
 initOutro(reduced, energy);
+initForestAmbient({ reduced, audio: energy });
 
 initIntro({
   reduced,
   onDone: () => {
     document.documentElement.classList.remove('is-locked');
+    document.body.classList.remove('is-locked');
     document.body.classList.add('is-ready');
     lenis?.start();
     requestAnimationFrame(() => ScrollTrigger.refresh());
@@ -167,12 +170,14 @@ const tracks = [...document.querySelectorAll('.track')].map((row) => {
     const probe = new Audio();
     probe.preload = 'metadata';
     probe.src = entry.src;
-    probe.addEventListener('loadedmetadata', () => {
-      entry.duration = probe.duration;
-      if (active !== entry) entry.time.textContent = formatTime(probe.duration);
-      probe.removeAttribute('src');
-      probe.load();
-    });
+    probe.addEventListener(
+      'loadedmetadata',
+      () => {
+        entry.duration = probe.duration;
+        if (active !== entry) entry.time.textContent = formatTime(probe.duration);
+      },
+      { once: true },
+    );
   }
   return entry;
 });

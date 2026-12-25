@@ -29,15 +29,18 @@ const cubicTangent = (a, b, c, d, t) => {
 
 // Alpha is baked into cached swatches so the per-frame loop never builds strings.
 const PALETTE = [
-  'rgba(43, 33, 22, ',   // bark
-  'rgba(63, 91, 49, ',    // moss
-  'rgba(111, 138, 76, ',  // moss light
-  'rgba(217, 177, 101, ', // gold
-  'rgba(242, 238, 225, ', // ivory
-  'rgba(18, 32, 23, ',    // deep green
-  'rgba(122, 86, 40, ',   // flute mid wood
-  'rgba(217, 169, 95, ',  // flute light wood
-  'rgba(7, 12, 9, ',      // bore / finger-hole shadow
+  'rgba(43, 33, 22, ',   // 0: bark mid
+  'rgba(63, 98, 52, ',   // 1: moss
+  'rgba(116, 148, 82, ', // 2: moss light / sage leaf
+  'rgba(217, 177, 101, ',// 3: gold highlight
+  'rgba(242, 238, 225, ',// 4: ivory / bloom / dew
+  'rgba(18, 36, 25, ',   // 5: deep forest green
+  'rgba(122, 86, 40, ',  // 6: flute mid wood
+  'rgba(217, 169, 95, ', // 7: flute light wood
+  'rgba(7, 12, 9, ',     // 8: bore / shadow
+  'rgba(28, 22, 16, ',   // 9: deep ancient bark
+  'rgba(34, 122, 106, ', // 10: pond peacock-teal shimmer
+  'rgba(64, 78, 68, ',   // 11: mossy wet shore stone
 ];
 const STEPS = 18;
 const SWATCH = PALETTE.map((base) =>
@@ -90,6 +93,13 @@ function makeGlyph(char, rand) {
   return thinned;
 }
 
+// Organic irregular shoreline radius factor for the pond.
+const pondShoreR = (angle) =>
+  1 +
+  0.075 * Math.sin(angle * 2 + 0.6) +
+  0.05 * Math.cos(angle * 3 - 0.9) +
+  0.03 * Math.sin(angle * 5 + 1.4);
+
 export function createScene(canvas, { reduced = false, mode = 'hero', audio = null } = {}) {
   const ctx = canvas?.getContext('2d');
   const host = canvas?.parentElement;
@@ -110,7 +120,8 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
     frame: 0,
   };
 
-  let field = [];
+  let backField = []; // distant misty tree & canopy depth
+  let field = [];     // hero tree trunk, roots, mossy branches, hanging vines
   let fluteField = [];
   let grass = [];
   let motes = [];
@@ -120,7 +131,9 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
   let glyphs = [];
   let pondShimmer = [];
   let pondLeaves = [];
+  let pondStones = [];
   let ripples = [];
+  let reeds = [];
   let flowers = [];
   let ferns = [];
   const pondGeo = { cx: 0, cy: 0, rx: 0, ry: 0 };
@@ -155,6 +168,10 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
     field.push(particle);
   }
 
+  function pushBack(particle) {
+    backField.push(particle);
+  }
+
   function pushFlute(particle, along) {
     particle.fi = fluteIndex;
     particle.ft = along;
@@ -168,8 +185,6 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
     return [Math.cos(a) * distance, Math.sin(a) * distance];
   }
 
-  // The flute disintegrates into a floating score: most particles travel curved
-  // paths onto sampled music glyphs, the rest settle into a Halton-spread dust.
   function buildMorphTargets(rand) {
     if (!fluteField.length || !glyphs.length) return;
     const { w, h } = state;
@@ -245,7 +260,6 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
     }
   }
 
-  // The scroll burst: notes lift off the finger holes as the flute falls apart.
   function buildBursts(rand) {
     if (!withFlute || !emitters.length || !glyphs.length) return;
     const count = small ? 9 : 14;
@@ -290,6 +304,7 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
     const diag = Math.hypot(w, h);
     const rand = mulberry32(0x51ed270b);
 
+    backField = [];
     field = [];
     fluteField = [];
     fluteIndex = 0;
@@ -299,41 +314,26 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
     emitters = [];
     pondShimmer = [];
     pondLeaves = [];
+    pondStones = [];
     ripples = [];
+    reeds = [];
     flowers = [];
     ferns = [];
 
-    /* ---- Boughs: a high limb left to right, a second from the bottom-left ---- */
-    const spine = isOutro
-      ? [
-          [-0.1 * w, 0.58 * h],
-          [0.28 * w, 0.66 * h],
-          [0.66 * w, 0.58 * h],
-          [1.1 * w, 0.64 * h],
-        ]
-      : [
-          [-0.08 * w, 0.15 * h],
-          [0.3 * w, 0.235 * h],
-          [0.64 * w, 0.1 * h],
-          [1.08 * w, 0.17 * h],
-        ];
-    const lowSpine = isOutro
-      ? [
-          [-0.12 * w, 1.06 * h],
-          [0.1 * w, 1.0 * h],
-          [0.4 * w, 0.985 * h],
-          [0.72 * w, 1.04 * h],
-        ]
-      : [
-          [-0.1 * w, 1.04 * h],
-          [0.14 * w, 0.9 * h],
-          [0.33 * w, 0.855 * h],
-          [0.58 * w, 0.95 * h],
-        ];
+    const density = isOutro ? 0.62 : 1;
 
-    const buildLimb = (points, count, baseThick, tipThick, mossClusters, twigs) => {
+    // Helper: organic particle limb / trunk segment along a cubic bezier
+    const buildLimb = (
+      points,
+      count,
+      baseThick,
+      tipThick,
+      mossClusters,
+      twigs,
+      { target = push, alphaMul = 1, mossOnTop = true } = {},
+    ) => {
       for (let index = 0; index < count; index += 1) {
-        const t = Math.pow(rand(), 0.88);
+        const t = Math.pow(rand(), 0.9);
         const bx = cubic(points[0][0], points[1][0], points[2][0], points[3][0], t);
         const by = cubic(points[0][1], points[1][1], points[2][1], points[3][1], t);
         const tx = cubicTangent(points[0][0], points[1][0], points[2][0], points[3][0], t);
@@ -341,220 +341,439 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
         const len = Math.hypot(tx, ty) || 1;
         const nx = -ty / len;
         const ny = tx / len;
-        const thickness = lerp(baseThick, tipThick, t) * (0.85 + rand() * 0.3);
+        const thickness = lerp(baseThick, tipThick, t) * (0.86 + rand() * 0.28);
         const off = gauss(rand) * thickness;
         const roll = rand();
-        const color = roll < 0.46 ? 0 : roll < 0.74 ? 1 : roll < 0.9 ? 2 : 3;
-        const [sx, sy] = scatter(rand, -Math.PI / 2, 1.5, 40, diag * 0.52);
+        let color;
+        if (off > thickness * 0.35) color = 9; // shadowed underside / crevice
+        else if (roll < 0.34) color = 9;
+        else if (roll < 0.6) color = 0;
+        else if (roll < 0.82) color = 1;
+        else if (roll < 0.94) color = 2;
+        else color = 3;
+        const [sx, sy] = scatter(rand, -Math.PI / 2, 1.5, 36, diag * 0.48);
 
-        push({
+        target({
           x: bx + nx * off,
           y: by + ny * off,
           sx,
           sy,
           d: 0.06 + t * 0.3 + rand() * 0.12,
-          a: 0.3 + rand() * 0.54,
+          a: (0.34 + rand() * 0.54) * alphaMul,
           c: color,
-          s: 0.8 + rand() * 1.9,
+          s: 0.85 + rand() * 2.0,
           ph: rand() * TAU,
-          sp: 0.35 + rand() * 0.9,
-          wob: 0.5 + rand() * 1.1,
+          sp: 0.32 + rand() * 0.85,
+          wob: 0.35 + rand() * 0.85,
         });
       }
 
-      // Twigs rising off the limb, each capped with a leaf cluster.
+      // Secondary twigs topped with lush leaf canopies
       for (let index = 0; index < twigs; index += 1) {
-        const t = 0.16 + (index / Math.max(1, twigs)) * 0.8 + rand() * 0.05;
+        const t = 0.14 + (index / Math.max(1, twigs)) * 0.82 + rand() * 0.05;
         const tx0 = cubic(points[0][0], points[1][0], points[2][0], points[3][0], t);
         const ty0 = cubic(points[0][1], points[1][1], points[2][1], points[3][1], t);
         const dir = index % 2 === 0 ? -1 : 1;
-        const length = (small ? 46 : 74) + rand() * (small ? 50 : 100);
-        const cx = tx0 + dir * length * 0.55;
-        const cy = ty0 - length * 0.62;
+        const length = (small ? 44 : 74) + rand() * (small ? 48 : 98);
+        const cx = tx0 + dir * length * 0.52;
+        const cy = ty0 - length * 0.56;
         const ex = tx0 + dir * length;
-        const ey = ty0 - length * 1.05;
+        const ey = ty0 - length * 0.94;
 
-        for (let step = 0; step < 110; step += 1) {
+        for (let step = 0; step < 96; step += 1) {
           const u = rand();
           const px = quadratic(tx0, cx, ex, u);
           const py = quadratic(ty0, cy, ey, u);
-          const off = gauss(rand) * lerp(3.4, 1.1, u);
-          const [sx, sy] = scatter(rand, -Math.PI / 2, 1.4, 30, diag * 0.45);
-          push({
+          const off = gauss(rand) * lerp(3.8, 1.1, u);
+          const [sx, sy] = scatter(rand, -Math.PI / 2, 1.4, 28, diag * 0.42);
+          target({
             x: px + off,
             y: py + off * 0.6,
             sx,
             sy,
             d: 0.08 + rand() * 0.32,
-            a: 0.3 + rand() * 0.45,
-            c: rand() < 0.65 ? 0 : 1,
-            s: 0.6 + rand() * 1.2,
+            a: (0.3 + rand() * 0.46) * alphaMul,
+            c: rand() < 0.6 ? 9 : 0,
+            s: 0.65 + rand() * 1.2,
             ph: rand() * TAU,
             sp: 0.4 + rand() * 0.7,
             wob: 0.4 + rand() * 0.8,
           });
         }
 
-        const leaves = small ? 26 : 42;
+        const leaves = small ? 34 : 58;
         for (let step = 0; step < leaves; step += 1) {
-          const [sx, sy] = scatter(rand, -Math.PI / 2, 1.4, 30, diag * 0.4);
-          push({
-            x: ex + gauss(rand) * 20,
-            y: ey + gauss(rand) * 26,
+          const [sx, sy] = scatter(rand, -Math.PI / 2, 1.4, 28, diag * 0.38);
+          const roll = rand();
+          target({
+            x: ex + gauss(rand) * (small ? 24 : 34),
+            y: ey + gauss(rand) * (small ? 20 : 28),
             sx,
             sy,
             d: 0.07 + rand() * 0.3,
-            a: 0.3 + rand() * 0.5,
-            c: rand() < 0.6 ? 1 : rand() < 0.85 ? 2 : 4,
-            s: 0.9 + rand() * 1.8,
+            a: (0.28 + rand() * 0.48) * alphaMul,
+            c: roll < 0.52 ? 1 : roll < 0.82 ? 2 : roll < 0.94 ? 5 : 4,
+            s: 1.0 + rand() * 2.1,
             ph: rand() * TAU,
-            sp: 0.35 + rand() * 0.6,
-            wob: 0.6 + rand() * 1,
+            sp: 0.35 + rand() * 0.65,
+            wob: 0.6 + rand() * 1.2,
           });
         }
       }
 
-      // Overgrowth along the top of the limb.
-      for (let index = 0; index < mossClusters; index += 1) {
-        const t = 0.05 + rand() * 0.95;
-        const bx = cubic(points[0][0], points[1][0], points[2][0], points[3][0], t);
-        const by = cubic(points[0][1], points[1][1], points[2][1], points[3][1], t) - (small ? 10 : 16);
-        for (let step = 0; step < 34; step += 1) {
-          const [sx, sy] = scatter(rand, -Math.PI / 2, 1.2, 30, diag * 0.42);
-          push({
-            x: bx + gauss(rand) * (small ? 26 : 42),
-            y: by + gauss(rand) * 15,
-            sx,
-            sy,
-            d: 0.05 + rand() * 0.3,
-            a: 0.24 + rand() * 0.5,
-            c: rand() < 0.5 ? 1 : rand() < 0.85 ? 2 : 3,
-            s: 0.8 + rand() * 1.7,
-            ph: rand() * TAU,
-            sp: 0.5 + rand() * 0.9,
-            wob: 0.5 + rand() * 1.1,
-          });
-        }
-      }
-
-      // Tufts of grass growing straight out of the bark.
-      const tufts = small ? 12 : 22;
-      for (let index = 0; index < tufts; index += 1) {
-        const t = 0.06 + rand() * 0.9;
-        const bx = cubic(points[0][0], points[1][0], points[2][0], points[3][0], t);
-        const by = cubic(points[0][1], points[1][1], points[2][1], points[3][1], t) - baseThick * 0.4;
-        const blades = 2 + Math.floor(rand() * 3);
-        for (let blade = 0; blade < blades; blade += 1) {
-          const height = (small ? 14 : 22) + rand() * (small ? 22 : 40);
-          const lean = (rand() - 0.5) * 30;
-          const phase = rand() * TAU;
-          const color = rand() < 0.5 ? 2 : rand() < 0.8 ? 1 : 4;
-          for (let step = 0; step < 7; step += 1) {
-            const u = step / 7;
-            const [sx, sy] = scatter(rand, -Math.PI / 2, 1.3, 26, diag * 0.36);
-            push({
-              x: bx + lean * u * u + (rand() - 0.5) * 2,
-              y: by - height * u,
+      // Moss cushions along the upper bark
+      if (mossOnTop && mossClusters > 0) {
+        for (let index = 0; index < mossClusters; index += 1) {
+          const t = 0.04 + rand() * 0.94;
+          const bx = cubic(points[0][0], points[1][0], points[2][0], points[3][0], t);
+          const by =
+            cubic(points[0][1], points[1][1], points[2][1], points[3][1], t) -
+            lerp(baseThick, tipThick, t) * 0.48;
+          for (let step = 0; step < 36; step += 1) {
+            const [sx, sy] = scatter(rand, -Math.PI / 2, 1.2, 26, diag * 0.4);
+            target({
+              x: bx + gauss(rand) * (small ? 24 : 42),
+              y: by + gauss(rand) * 14,
               sx,
               sy,
-              d: 0.06 + rand() * 0.3,
-              a: 0.26 + rand() * 0.42,
-              c: color,
-              s: 0.7 + rand() * 1,
-              ph: phase + u,
-              sp: 0.6 + rand() * 0.7,
-              wob: 0.6 + u * 3.4,
+              d: 0.05 + rand() * 0.3,
+              a: (0.26 + rand() * 0.5) * alphaMul,
+              c: rand() < 0.52 ? 1 : rand() < 0.86 ? 2 : 3,
+              s: 0.85 + rand() * 1.8,
+              ph: rand() * TAU,
+              sp: 0.45 + rand() * 0.85,
+              wob: 0.45 + rand() * 1.0,
             });
           }
         }
       }
     };
 
-    const density = isOutro ? 0.55 : 1;
-    buildLimb(
-      spine,
-      Math.round((small ? 1900 : 3400) * density),
-      small ? 26 : 36,
-      11,
-      Math.round((small ? 16 : 26) * density),
-      Math.round((small ? 5 : 8) * density),
-    );
-    buildLimb(
-      lowSpine,
-      Math.round((small ? 620 : 1050) * density),
-      small ? 18 : 24,
-      6,
-      Math.round((small ? 6 : 10) * density),
-      Math.max(1, Math.round((small ? 1 : 2) * density)),
-    );
-
-    /* ---- Hanging vines ---- */
-    const vines = Math.max(2, Math.round((small ? 7 : 12) * density));
-    for (let index = 0; index < vines; index += 1) {
-      const t = 0.12 + rand() * 0.86;
-      const bx = cubic(spine[0][0], spine[1][0], spine[2][0], spine[3][0], t);
-      const by = cubic(spine[0][1], spine[1][1], spine[2][1], spine[3][1], t) + 6;
-      const right = t > 0.42;
-      const length =
-        (small ? 90 : 150) + rand() * (small ? 150 : 330) * (right ? 1 : 0.55);
-      const lean = (rand() - 0.5) * (small ? 40 : 80);
+    // Helper: lush hanging vine dropping down from a branch point
+    const buildVine = (bx, by, length, { target = push, alphaMul = 1, leanAmt = 36, dense = true } = {}) => {
+      const lean = (rand() - 0.5) * leanAmt;
       const phase = rand() * TAU;
-      const steps = Math.max(10, Math.round(length / 6));
+      const steps = Math.max(12, Math.round(length / (dense ? 5.5 : 8)));
 
       for (let step = 0; step <= steps; step += 1) {
         const u = step / steps;
-        const sway = Math.sin(state.progress * 0.4 + phase + u * 2.2) * u * 4;
-        const x = bx + lean * u * u + sway;
+        const curve = Math.sin(u * Math.PI * 1.15 + phase) * 5 * u;
+        const x = bx + lean * u * u + curve;
         const y = by + length * u;
-        const [sx, sy] = scatter(rand, -Math.PI / 2, 1.8, 24, diag * 0.38);
-        push({
+        const [sx, sy] = scatter(rand, -Math.PI / 2, 1.8, 22, diag * 0.34);
+
+        // Vine stem
+        target({
           x,
           y,
           sx,
           sy,
-          d: 0.04 + rand() * 0.34,
-          a: 0.26 + rand() * 0.4,
-          c: rand() < 0.55 ? 1 : rand() < 0.85 ? 2 : 5,
-          s: 0.6 + rand() * 1.1,
-          ph: phase + u * 3.1 + rand() * 0.5,
-          sp: 0.55 + rand() * 0.75,
-          wob: 0.6 + u * 3.4,
+          d: 0.04 + rand() * 0.32,
+          a: (0.34 + rand() * 0.4) * alphaMul,
+          c: rand() < 0.4 ? 0 : rand() < 0.8 ? 1 : 5,
+          s: 0.8 + rand() * 1.0,
+          ph: phase + u * 2.4,
+          sp: 0.42 + rand() * 0.55,
+          wob: 0.35 + u * 3.4,
         });
 
-        if (step % 2 === 0) {
-          for (let side = 0; side < 2; side += 1) {
-            const dir = side === 0 ? -1 : 1;
-            const [lsx, lsy] = scatter(rand, -Math.PI / 2, 1.6, 24, diag * 0.38);
-            push({
-              x: x + dir * (3 + rand() * 6),
-              y: y + 2 + rand() * 3,
-              sx: lsx,
-              sy: lsy,
-              d: 0.04 + rand() * 0.34,
-              a: 0.24 + rand() * 0.36,
-              c: rand() < 0.7 ? 1 : 2,
-              s: 0.9 + rand() * 1.4,
-              ph: rand() * TAU,
-              sp: 0.6 + rand() * 0.8,
-              wob: 0.8 + u * 3,
-            });
+        // Alternating teardrop leaf pairs
+        if (dense && step > 0 && step % 2 === 0) {
+          const leafSpan = (small ? 5 : 8) * (1 - u * 0.3);
+          const side = (step / 2) % 2 === 0 ? -1 : 1;
+          for (let j = 0; j < 2; j += 1) {
+            const dir = j === 0 ? side : -side;
+            const lx = x + dir * (leafSpan * (0.45 + rand() * 0.65));
+            const ly = y + 2 + rand() * 5;
+            const leafColor = rand() < 0.54 ? 1 : rand() < 0.84 ? 2 : 10;
+            const [lsx, lsy] = scatter(rand, -Math.PI / 2, 1.5, 22, diag * 0.34);
+            // Leaf body (2 overlapping dots for a soft organic silhouette)
+            for (let k = 0; k < 2; k += 1) {
+              target({
+                x: lx + dir * k * 2.2,
+                y: ly + k * 1.8,
+                sx: lsx,
+                sy: lsy,
+                d: 0.04 + rand() * 0.32,
+                a: (0.3 + rand() * 0.4) * alphaMul * (1 - u * 0.16),
+                c: leafColor,
+                s: (1.2 + rand() * 1.4) * (1 - k * 0.25),
+                ph: phase + u * 2.8,
+                sp: 0.44 + rand() * 0.58,
+                wob: 0.5 + u * 3.8,
+              });
+            }
           }
+        }
+
+        // Occasional tiny luminous dewdrop near the tip
+        if (step === steps && rand() < 0.55) {
+          target({
+            x,
+            y: y + 2,
+            sx,
+            sy,
+            d: 0.04 + rand() * 0.32,
+            a: 0.58 * alphaMul,
+            c: rand() < 0.55 ? 3 : 4,
+            s: 1.4 + rand() * 0.8,
+            ph: phase + 3.1,
+            sp: 0.5,
+            wob: 0.6 + u * 4.0,
+          });
+        }
+      }
+    };
+
+    /* ---- 1. Distant misty background trees for rich forest depth ---- */
+    const farRightTrunk = [
+      [0.95 * w, 1.04 * h],
+      [0.91 * w, 0.72 * h],
+      [0.94 * w, 0.36 * h],
+      [0.92 * w, -0.04 * h],
+    ];
+    buildLimb(
+      farRightTrunk,
+      Math.round((small ? 360 : 720) * density),
+      small ? 24 : 42,
+      small ? 14 : 24,
+      0,
+      0,
+      { target: pushBack, alphaMul: 0.46, mossOnTop: false },
+    );
+
+    const midTreeTrunk = [
+      [0.77 * w, 1.02 * h],
+      [0.75 * w, 0.68 * h],
+      [0.79 * w, 0.34 * h],
+      [0.77 * w, -0.03 * h],
+    ];
+    buildLimb(
+      midTreeTrunk,
+      Math.round((small ? 200 : 420) * density),
+      small ? 14 : 24,
+      small ? 8 : 14,
+      0,
+      0,
+      { target: pushBack, alphaMul: 0.28, mossOnTop: false },
+    );
+
+    if (!small) {
+      // Soft far-left mid-ground tree behind the hero trunk
+      const farLeftMid = [
+        [0.18 * w, 1.02 * h],
+        [0.17 * w, 0.66 * h],
+        [0.15 * w, 0.34 * h],
+        [0.17 * w, -0.04 * h],
+      ];
+      buildLimb(farLeftMid, Math.round(320 * density), 18, 10, 0, 0, {
+        target: pushBack,
+        alphaMul: 0.24,
+        mossOnTop: false,
+      });
+    }
+
+    // Distant canopy arch framing the upper sky
+    const backArch = [
+      [-0.08 * w, 0.08 * h],
+      [0.34 * w, 0.02 * h],
+      [0.68 * w, 0.14 * h],
+      [1.08 * w, 0.05 * h],
+    ];
+    buildLimb(
+      backArch,
+      Math.round((small ? 360 : 760) * density),
+      small ? 22 : 34,
+      small ? 16 : 26,
+      0,
+      0,
+      { target: pushBack, alphaMul: 0.34, mossOnTop: false },
+    );
+
+    /* ---- 2. Ancient Hero Tree rising from lower-left into the canopy ---- */
+    const heroTrunk = isOutro
+      ? [
+          [-0.02 * w, 1.06 * h],
+          [0.015 * w, 0.72 * h],
+          [0.02 * w, 0.38 * h],
+          [-0.01 * w, -0.02 * h],
+        ]
+      : [
+          [0.015 * w, 1.06 * h],
+          [0.048 * w, 0.76 * h],
+          [0.025 * w, 0.42 * h],
+          [-0.01 * w, -0.04 * h],
+        ];
+    buildLimb(
+      heroTrunk,
+      Math.round((small ? 1050 : 2100) * density),
+      small ? 38 : 66,
+      small ? 22 : 36,
+      Math.round((small ? 6 : 12) * density),
+      0,
+      { alphaMul: 0.96 },
+    );
+
+    // Gnarled spreading roots anchoring the hero tree toward the pond shore
+    const root1 = [
+      [0.02 * w, 0.92 * h],
+      [0.10 * w, 0.94 * h],
+      [0.18 * w, 0.955 * h],
+      [0.26 * w, 0.99 * h],
+    ];
+    const root2 = [
+      [0.01 * w, 0.87 * h],
+      [0.07 * w, 0.91 * h],
+      [0.12 * w, 0.95 * h],
+      [0.18 * w, 1.0 * h],
+    ];
+    buildLimb(root1, Math.round((small ? 260 : 520) * density), small ? 18 : 26, 5, 4, 0);
+    buildLimb(root2, Math.round((small ? 180 : 340) * density), small ? 14 : 20, 4, 2, 0);
+
+    /* ---- 3. Primary & Secondary Arching Mossy Boughs ---- */
+    const spine = isOutro
+      ? [
+          [-0.04 * w, 0.14 * h],
+          [0.28 * w, 0.22 * h],
+          [0.66 * w, 0.11 * h],
+          [1.08 * w, 0.18 * h],
+        ]
+      : [
+          [-0.02 * w, 0.12 * h],
+          [0.32 * w, 0.175 * h],
+          [0.68 * w, 0.08 * h],
+          [1.08 * w, 0.15 * h],
+        ];
+    const rightBranch = isOutro
+      ? [
+          [0.98 * w, 0.28 * h],
+          [0.78 * w, 0.34 * h],
+          [0.62 * w, 0.31 * h],
+          [0.48 * w, 0.37 * h],
+        ]
+      : [
+          [1.04 * w, 0.27 * h],
+          [0.82 * w, 0.34 * h],
+          [0.66 * w, 0.29 * h],
+          [0.52 * w, 0.36 * h],
+        ];
+    const lowSpine = isOutro
+      ? [
+          [-0.1 * w, 1.04 * h],
+          [0.12 * w, 0.98 * h],
+          [0.38 * w, 0.97 * h],
+          [0.64 * w, 1.03 * h],
+        ]
+      : [
+          [-0.08 * w, 1.04 * h],
+          [0.14 * w, 0.9 * h],
+          [0.31 * w, 0.885 * h],
+          [0.44 * w, 0.945 * h],
+        ];
+
+    buildLimb(
+      spine,
+      Math.round((small ? 1850 : 3500) * density),
+      small ? 26 : 38,
+      11,
+      Math.round((small ? 14 : 26) * density),
+      Math.round((small ? 5 : 8) * density),
+    );
+    buildLimb(
+      rightBranch,
+      Math.round((small ? 720 : 1400) * density),
+      small ? 18 : 26,
+      5,
+      Math.round((small ? 6 : 12) * density),
+      Math.round((small ? 2 : 4) * density),
+    );
+    buildLimb(
+      lowSpine,
+      Math.round((small ? 500 : 880) * density),
+      small ? 16 : 22,
+      6,
+      Math.round((small ? 5 : 9) * density),
+      Math.max(1, Math.round((small ? 1 : 2) * density)),
+    );
+
+    // Bark grass tufts along the main arching branch
+    const tufts = small ? 10 : 20;
+    for (let index = 0; index < tufts; index += 1) {
+      const t = 0.08 + rand() * 0.86;
+      const bx = cubic(spine[0][0], spine[1][0], spine[2][0], spine[3][0], t);
+      const by = cubic(spine[0][1], spine[1][1], spine[2][1], spine[3][1], t) - (small ? 12 : 18);
+      const blades = 2 + Math.floor(rand() * 3);
+      for (let blade = 0; blade < blades; blade += 1) {
+        const height = (small ? 14 : 24) + rand() * (small ? 20 : 38);
+        const lean = (rand() - 0.5) * 28;
+        const phase = rand() * TAU;
+        const color = rand() < 0.52 ? 2 : rand() < 0.82 ? 1 : 4;
+        for (let step = 0; step < 6; step += 1) {
+          const u = step / 6;
+          const [sx, sy] = scatter(rand, -Math.PI / 2, 1.3, 24, diag * 0.34);
+          push({
+            x: bx + lean * u * u + (rand() - 0.5) * 2,
+            y: by - height * u,
+            sx,
+            sy,
+            d: 0.06 + rand() * 0.3,
+            a: 0.28 + rand() * 0.42,
+            c: color,
+            s: 0.75 + rand() * 1.1,
+            ph: phase + u,
+            sp: 0.6 + rand() * 0.7,
+            wob: 0.6 + u * 3.2,
+          });
         }
       }
     }
 
-    /* ---- Bansuri: bore, embouchure, bindings, seven finger holes ---- */
+    /* ---- 4. Sparse, restrained hanging vines framing the edges ---- */
+    const spineVineSpots = small
+      ? [0.06, 0.14, 0.76, 0.85, 0.93]
+      : [0.04, 0.09, 0.15, 0.22, 0.64, 0.72, 0.8, 0.86, 0.91, 0.96];
+    for (let index = 0; index < spineVineSpots.length; index += 1) {
+      if (isOutro && index % 2 === 1) continue;
+      const t = clamp(spineVineSpots[index] + (rand() - 0.5) * 0.025, 0.03, 0.97);
+      const bx = cubic(spine[0][0], spine[1][0], spine[2][0], spine[3][0], t);
+      const by = cubic(spine[0][1], spine[1][1], spine[2][1], spine[3][1], t) + 8;
+
+      // Bias length to edges so the center clearing stays open and calm.
+      const nearText = !isOutro && t > 0.14 && t < 0.66;
+      const length = nearText
+        ? (small ? 30 : 48) + rand() * (small ? 32 : 58)
+        : (small ? 96 : 155) + rand() * (small ? 115 : 220);
+      buildVine(bx, by, length, {
+        alphaMul: nearText ? 0.52 : 0.82,
+        leanAmt: small ? 24 : 38,
+        dense: true,
+      });
+    }
+
+    // Sparse cascading vines on the right framing branch
+    const rightVineSpots = small ? [0.22, 0.72] : [0.16, 0.42, 0.68, 0.88];
+    for (let index = 0; index < rightVineSpots.length; index += 1) {
+      if (isOutro && index % 2 === 1) continue;
+      const t = clamp(rightVineSpots[index] + (rand() - 0.5) * 0.03, 0.05, 0.95);
+      const bx = cubic(rightBranch[0][0], rightBranch[1][0], rightBranch[2][0], rightBranch[3][0], t);
+      const by =
+        cubic(rightBranch[0][1], rightBranch[1][1], rightBranch[2][1], rightBranch[3][1], t) + 6;
+      const length = (small ? 68 : 108) + rand() * (small ? 85 : 160);
+      buildVine(bx, by, length, { alphaMul: 0.76, leanAmt: 28, dense: true });
+    }
+
+    /* ---- 5. Bansuri: bore, embouchure, bindings, seven finger holes ---- */
     if (withFlute) {
-      const x0 = small ? 0.02 * w : 0.42 * w;
-      const y0 = small ? 0.72 * h : 0.715 * h;
-      const x1 = small ? 0.98 * w : 0.99 * w;
-      const y1 = small ? 0.62 * h : 0.60 * h;
+      const x0 = small ? 0.04 * w : 0.43 * w;
+      const y0 = small ? 0.70 * h : 0.695 * h;
+      const x1 = small ? 0.96 * w : 0.97 * w;
+      const y1 = small ? 0.60 * h : 0.575 * h;
       const length = Math.hypot(x1 - x0, y1 - y0);
       const angle = Math.atan2(y1 - y0, x1 - x0);
       const nx = -Math.sin(angle);
       const ny = Math.cos(angle);
       fluteNormal = { x: nx, y: ny };
-      const radius = clamp(length * 0.024, 9, 19);
+      const radius = clamp(length * 0.025, 9, 19);
 
       const pointAt = (t, off = 0) => ({
         x: x0 + (x1 - x0) * t + nx * off,
@@ -570,8 +789,7 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
 
       const grain = (t) => 0.72 + 0.28 * Math.sin(t * 34 + Math.sin(t * 9) * 2);
 
-      // Body: a filled cylinder, lit on the upper edge, shadowed underneath.
-      const tubeCount = small ? 1050 : 2000;
+      const tubeCount = small ? 1050 : 2100;
       for (let index = 0; index < tubeCount; index += 1) {
         const t = rand();
         const r = radiusAt(t);
@@ -586,119 +804,139 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
         else if (roll < 0.86) color = 0;
         else color = 3;
         const p = pointAt(t, off);
-        pushFlute({
-          x: p.x,
-          y: p.y,
-          a: (0.34 + rand() * 0.5) * grain(t),
-          c: color,
-          s: 0.7 + rand() * 1.5,
-          ph: rand() * TAU,
-          sp: 0.5 + rand() * 1,
-          wob: 0.7 + rand() * 1.3,
-        }, t);
+        pushFlute(
+          {
+            x: p.x,
+            y: p.y,
+            a: (0.36 + rand() * 0.5) * grain(t),
+            c: color,
+            s: 0.75 + rand() * 1.5,
+            ph: rand() * TAU,
+            sp: 0.5 + rand() * 1,
+            wob: 0.7 + rand() * 1.3,
+          },
+          t,
+        );
       }
 
-      // Crisp lit silhouette on both edges.
       for (let index = 0; index < (small ? 150 : 260); index += 1) {
         const t = rand();
         const side = rand() < 0.5 ? -1 : 1;
         const p = pointAt(t, radiusAt(t) * side * 0.96);
-        pushFlute({
-          x: p.x,
-          y: p.y,
-          a: 0.42 + rand() * 0.46,
-          c: rand() < 0.62 ? 7 : rand() < 0.8 ? 3 : 4,
-          s: 0.8 + rand() * 1.3,
-          ph: rand() * TAU,
-          sp: 0.6 + rand() * 0.9,
-          wob: 0.6 + rand() * 1,
-        }, t);
+        pushFlute(
+          {
+            x: p.x,
+            y: p.y,
+            a: 0.44 + rand() * 0.46,
+            c: rand() < 0.62 ? 7 : rand() < 0.8 ? 3 : 4,
+            s: 0.8 + rand() * 1.3,
+            ph: rand() * TAU,
+            sp: 0.6 + rand() * 0.9,
+            wob: 0.6 + rand() * 1,
+          },
+          t,
+        );
       }
 
-      // Bamboo nodes: thin dark collars across the barrel.
+      // Bamboo nodes
       for (const t of [0.3, 0.55, 0.8]) {
         const ring = pointAt(t, 0);
         for (let index = 0; index < 26; index += 1) {
           const off = lerp(-radiusAt(t) * 1.02, radiusAt(t) * 1.02, index / 25);
-          pushFlute({
-            x: ring.x + nx * off,
-            y: ring.y + ny * off,
-            a: 0.4 + rand() * 0.3,
-            c: index % 2 === 0 ? 0 : 6,
-            s: 1 + rand() * 0.8,
-            ph: rand() * TAU,
-            sp: 0.9,
-            wob: 0.3,
-          }, t);
+          pushFlute(
+            {
+              x: ring.x + nx * off,
+              y: ring.y + ny * off,
+              a: 0.42 + rand() * 0.3,
+              c: index % 2 === 0 ? 0 : 6,
+              s: 1 + rand() * 0.8,
+              ph: rand() * TAU,
+              sp: 0.9,
+              wob: 0.3,
+            },
+            t,
+          );
         }
       }
 
-      // Seven finger holes: dark well, gold lip, faint shadow above.
+      // Seven finger holes
       const holeT = [0.36, 0.43, 0.5, 0.57, 0.64, 0.71, 0.78];
       for (const t of holeT) {
         const center = pointAt(t, -radiusAt(t) * 0.3);
         for (let index = 0; index < 12; index += 1) {
           const a = rand() * TAU;
           const rr = Math.sqrt(rand()) * radius * 0.3;
-          pushFlute({
-            x: center.x + Math.cos(a) * rr,
-            y: center.y + Math.sin(a) * rr * 0.8,
-            a: 0.7 + rand() * 0.3,
-            c: 8,
-            s: 1.1 + rand() * 0.9,
-            ph: rand() * TAU,
-            sp: 0.9,
-            wob: 0.3,
-          }, t);
+          pushFlute(
+            {
+              x: center.x + Math.cos(a) * rr,
+              y: center.y + Math.sin(a) * rr * 0.8,
+              a: 0.74 + rand() * 0.26,
+              c: 8,
+              s: 1.1 + rand() * 0.9,
+              ph: rand() * TAU,
+              sp: 0.9,
+              wob: 0.3,
+            },
+            t,
+          );
         }
         for (let index = 0; index < 22; index += 1) {
           const a = (index / 22) * TAU;
-          pushFlute({
-            x: center.x + Math.cos(a) * radius * 0.62,
-            y: center.y + Math.sin(a) * radius * 0.44,
-            a: 0.5 + rand() * 0.4,
-            c: index % 4 === 0 ? 7 : 3,
-            s: 1 + rand() * 0.9,
-            ph: rand() * TAU,
-            sp: 1,
-            wob: 0.4,
-          }, t);
+          pushFlute(
+            {
+              x: center.x + Math.cos(a) * radius * 0.62,
+              y: center.y + Math.sin(a) * radius * 0.44,
+              a: 0.52 + rand() * 0.4,
+              c: index % 4 === 0 ? 7 : 3,
+              s: 1 + rand() * 0.9,
+              ph: rand() * TAU,
+              sp: 1,
+              wob: 0.4,
+            },
+            t,
+          );
         }
         emitters.push({ x: center.x, y: center.y });
       }
 
-      // Embouchure: lip plate with a dark breath hole.
+      // Embouchure
       const mouth = pointAt(0.14, -radius * 0.16);
       for (let index = 0; index < 16; index += 1) {
         const a = rand() * TAU;
         const rr = Math.sqrt(rand()) * radius * 0.34;
-        pushFlute({
-          x: mouth.x + Math.cos(a) * rr,
-          y: mouth.y + Math.sin(a) * rr * 0.7,
-          a: 0.8,
-          c: 8,
-          s: 1.1 + rand() * 0.8,
-          ph: rand() * TAU,
-          sp: 0.9,
-          wob: 0.3,
-        }, 0.14);
+        pushFlute(
+          {
+            x: mouth.x + Math.cos(a) * rr,
+            y: mouth.y + Math.sin(a) * rr * 0.7,
+            a: 0.82,
+            c: 8,
+            s: 1.1 + rand() * 0.8,
+            ph: rand() * TAU,
+            sp: 0.9,
+            wob: 0.3,
+          },
+          0.14,
+        );
       }
       for (let index = 0; index < 26; index += 1) {
         const a = (index / 26) * TAU;
-        pushFlute({
-          x: mouth.x + Math.cos(a) * radius * 1.02,
-          y: mouth.y + Math.sin(a) * radius * 0.56,
-          a: 0.55 + rand() * 0.35,
-          c: index % 3 === 0 ? 3 : 7,
-          s: 1 + rand() * 0.9,
-          ph: rand() * TAU,
-          sp: 1,
-          wob: 0.35,
-        }, 0.14);
+        pushFlute(
+          {
+            x: mouth.x + Math.cos(a) * radius * 1.02,
+            y: mouth.y + Math.sin(a) * radius * 0.56,
+            a: 0.56 + rand() * 0.35,
+            c: index % 3 === 0 ? 3 : 7,
+            s: 1 + rand() * 0.9,
+            ph: rand() * TAU,
+            sp: 1,
+            wob: 0.35,
+          },
+          0.14,
+        );
       }
       emitters.push({ x: mouth.x, y: mouth.y });
 
-      // Thread bindings: three wraps at the head, three at the foot.
+      // Thread bindings
       const bindings = [0.032, 0.05, 0.068, 0.932, 0.95, 0.968];
       for (let ring = 0; ring < bindings.length; ring += 1) {
         const t = bindings[ring];
@@ -706,49 +944,61 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
         const thread = ring % 2 === 0 ? 0 : 3;
         for (let index = 0; index < 30; index += 1) {
           const off = lerp(-radiusAt(t) * 1.04, radiusAt(t) * 1.04, index / 29);
-          pushFlute({
-            x: band.x + nx * off,
-            y: band.y + ny * off,
-            a: 0.6 + rand() * 0.3,
-            c: index % 2 === 0 ? thread : 7,
-            s: 1.2,
-            ph: rand() * TAU,
-            sp: 1.1,
-            wob: 0.3,
-          }, t);
+          pushFlute(
+            {
+              x: band.x + nx * off,
+              y: band.y + ny * off,
+              a: 0.62 + rand() * 0.3,
+              c: index % 2 === 0 ? thread : 7,
+              s: 1.2,
+              ph: rand() * TAU,
+              sp: 1.1,
+              wob: 0.3,
+            },
+            t,
+          );
         }
       }
 
-      // Ends: sealed node at the head, open bore at the foot.
-      for (const [t, open] of [[0.0, false], [1.0, true]]) {
+      // End caps
+      for (const [t, open] of [
+        [0.0, false],
+        [1.0, true],
+      ]) {
         const cap = pointAt(t, 0);
         for (let index = 0; index < 24; index += 1) {
           const off = lerp(-radiusAt(t), radiusAt(t), index / 23);
-          pushFlute({
-            x: cap.x + nx * off,
-            y: cap.y + ny * off,
-            a: 0.55 + rand() * 0.3,
-            c: index % 2 === 0 ? 6 : 0,
-            s: 1.1,
-            ph: rand() * TAU,
-            sp: 0.9,
-            wob: 0.3,
-          }, t);
+          pushFlute(
+            {
+              x: cap.x + nx * off,
+              y: cap.y + ny * off,
+              a: 0.56 + rand() * 0.3,
+              c: index % 2 === 0 ? 6 : 0,
+              s: 1.1,
+              ph: rand() * TAU,
+              sp: 0.9,
+              wob: 0.3,
+            },
+            t,
+          );
         }
         if (open) {
           for (let index = 0; index < 14; index += 1) {
             const a = rand() * TAU;
             const rr = Math.sqrt(rand()) * radius * 0.5;
-            pushFlute({
-              x: cap.x + Math.cos(a) * rr,
-              y: cap.y + Math.sin(a) * rr,
-              a: 0.85,
-              c: 8,
-              s: 1.1 + rand() * 0.8,
-              ph: rand() * TAU,
-              sp: 1,
-              wob: 0.2,
-            }, 1);
+            pushFlute(
+              {
+                x: cap.x + Math.cos(a) * rr,
+                y: cap.y + Math.sin(a) * rr,
+                a: 0.85,
+                c: 8,
+                s: 1.1 + rand() * 0.8,
+                ph: rand() * TAU,
+                sp: 1,
+                wob: 0.2,
+              },
+              1,
+            );
           }
         }
       }
@@ -758,29 +1008,157 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
       buildBursts(rand);
     }
 
-    /* ---- Grass bank: a low back layer plus taller foreground blades ---- */
-    const bladeCount = isOutro
-      ? small ? 60 : 110
-      : small ? 220 : 420;
+    /* ---- 6. Organic Reflective Pond in the lower-middle foreground ---- */
+    pondGeo.cx = w * (isOutro ? 0.54 : 0.44);
+    pondGeo.cy = h * (isOutro ? 0.81 : 0.895);
+    pondGeo.rx = Math.min(w * (isOutro ? 0.24 : 0.31), small ? 190 : isOutro ? 380 : 460);
+    pondGeo.ry = pondGeo.rx * (small ? 0.25 : 0.2);
+
+    // Mossy stones & pebbles lining the irregular shoreline
+    const stoneCount = small ? 90 : 185;
+    for (let index = 0; index < stoneCount; index += 1) {
+      const angle = rand() * TAU;
+      const shore = pondShoreR(angle);
+      const ring = shore * (0.98 + gauss(rand) * 0.08);
+      const sx0 = pondGeo.cx + Math.cos(angle) * pondGeo.rx * ring;
+      const sy0 = pondGeo.cy + Math.sin(angle) * pondGeo.ry * ring;
+      const roll = rand();
+      push({
+        x: sx0,
+        y: sy0,
+        sx: (rand() - 0.5) * 14,
+        sy: 8 + rand() * 24,
+        d: 0.1 + rand() * 0.3,
+        a: 0.26 + rand() * 0.34,
+        c: roll < 0.44 ? 11 : roll < 0.72 ? 5 : roll < 0.9 ? 1 : 0,
+        s: 1.0 + rand() * 2.2,
+        ph: rand() * TAU,
+        sp: 0.55 + rand() * 0.75,
+        wob: 0.25 + rand() * 0.4,
+      });
+    }
+
+    // Distinct smooth shore boulder clusters at left & right pond edges
+    const boulderClusters = small ? 4 : 7;
+    for (let b = 0; b < boulderClusters; b += 1) {
+      const side = b % 2 === 0 ? 1 : -1;
+      const angle = (side > 0 ? 0.15 : Math.PI - 0.15) + (rand() - 0.5) * 0.85;
+      const shore = pondShoreR(angle);
+      const bx = pondGeo.cx + Math.cos(angle) * pondGeo.rx * shore * (0.98 + rand() * 0.08);
+      const by = pondGeo.cy + Math.sin(angle) * pondGeo.ry * shore * (0.98 + rand() * 0.08);
+      pondStones.push({
+        x: bx,
+        y: by,
+        rx: (small ? 8 : 13) + rand() * (small ? 9 : 16),
+        ry: (small ? 4.5 : 7) + rand() * (small ? 4 : 7),
+        rot: (rand() - 0.5) * 0.35,
+      });
+    }
+
+    // Slender pond reeds flanking the waterline
+    const reedClusters = small ? 3 : 5;
+    for (let c = 0; c < reedClusters; c += 1) {
+      const angle = c % 2 === 0 ? Math.PI + (rand() - 0.35) * 0.65 : (rand() - 0.5) * 0.65;
+      const shore = pondShoreR(angle);
+      const cx = pondGeo.cx + Math.cos(angle) * pondGeo.rx * shore * 1.02;
+      const cy = pondGeo.cy + Math.sin(angle) * pondGeo.ry * shore * 1.02;
+      const stalks = 4 + Math.floor(rand() * 4);
+      for (let s = 0; s < stalks; s += 1) {
+        const sx = cx + (rand() - 0.5) * 26;
+        const height = (small ? 26 : 42) + rand() * (small ? 22 : 40);
+        const lean = (rand() - 0.5) * 18;
+        const phase = rand() * TAU;
+        for (let step = 0; step < 9; step += 1) {
+          const u = step / 9;
+          reeds.push({
+            x: sx + lean * u * u,
+            y: cy - height * u,
+            sway: 0.6 + u * 2.4,
+            a: 0.34 + rand() * 0.32,
+            c: step > 7 ? 6 : u > 0.5 ? 2 : 1,
+            s: step > 7 ? 2.1 : 1.0 + rand() * 0.9,
+            ph: phase + u,
+          });
+        }
+      }
+    }
+
+    // Water surface shimmer streaks reflecting the canopy & moonlight
+    const shimmerCount = small ? 130 : 280;
+    for (let index = 0; index < shimmerCount; index += 1) {
+      const angle = rand() * TAU;
+      const shore = pondShoreR(angle);
+      const ring = Math.sqrt(rand()) * 0.9 * shore;
+      const roll = rand();
+      pondShimmer.push({
+        x: pondGeo.cx + Math.cos(angle) * pondGeo.rx * ring,
+        y: pondGeo.cy + Math.sin(angle) * pondGeo.ry * ring * 0.92,
+        len: 6 + rand() * (small ? 14 : 26),
+        ph: rand() * TAU,
+        a: 0.2 + rand() * 0.34,
+        c: roll < 0.38 ? 10 : roll < 0.68 ? 2 : roll < 0.88 ? 4 : 3,
+        s: 0.9 + rand() * 1.3,
+      });
+    }
+
+    // Concentric ripples expanding gently
+    for (let index = 0; index < 4; index += 1) {
+      ripples.push({
+        x: pondGeo.cx + (rand() - 0.5) * pondGeo.rx * 0.95,
+        y: pondGeo.cy + (rand() - 0.5) * pondGeo.ry * 0.72,
+        ph: rand() * 10,
+        dur: 6.5 + rand() * 4.5,
+        max: 0.28 + rand() * 0.42,
+      });
+    }
+
+    // Floating lily/fallen leaves bunched softly near the sheltered banks
+    for (let bunch = 0; bunch < 4; bunch += 1) {
+      const bx = pondGeo.cx + (rand() - 0.5) * pondGeo.rx * 1.1;
+      const by = pondGeo.cy + (rand() - 0.5) * pondGeo.ry * 0.65;
+      for (let index = 0; index < (small ? 5 : 9); index += 1) {
+        pondLeaves.push({
+          x: bx + gauss(rand) * 14,
+          y: by + gauss(rand) * 5,
+          ph: rand() * TAU,
+          a: 0.24 + rand() * 0.32,
+          c: rand() < 0.55 ? 1 : rand() < 0.88 ? 2 : 3,
+          s: 1.4 + rand() * 1.6,
+        });
+      }
+    }
+
+    /* ---- 7. Grass bank framing the pond shore ---- */
+    const bladeCount = isOutro ? (small ? 72 : 155) : small ? 185 : 440;
     for (let index = 0; index < bladeCount; index += 1) {
-      const back = rand() < 0.4;
-      const x = (index / bladeCount) * w + (rand() - 0.5) * 26;
-      const base = h * (0.955 + rand() * 0.045);
-      const height = h * (0.03 + rand() * (isOutro ? 0.055 : 0.1)) * (small ? 0.85 : 1) * (back ? 0.55 : 1);
-      const lean = (rand() - 0.5) * 52;
+      const back = rand() < 0.42;
+      const x = (index / bladeCount) * w + (rand() - 0.5) * 24;
+      // Leave a natural dip where the pond opens so water reads cleanly
+      const distPond = Math.abs(x - pondGeo.cx) / Math.max(1, pondGeo.rx);
+      const nearPond = distPond < 0.86;
+      const base = nearPond
+        ? h * (0.972 + rand() * 0.032)
+        : h * (0.94 + rand() * 0.06);
+      const height =
+        h *
+        (0.032 + rand() * (isOutro ? 0.06 : 0.105)) *
+        (small ? 0.84 : 1) *
+        (back ? 0.58 : 1) *
+        (nearPond ? 0.62 : 1);
+      const lean = (rand() - 0.5) * 48;
       const phase = rand() * TAU;
-      const steps = back ? 7 : 14;
-      const color = back ? 5 : rand() < 0.15 ? 5 : rand() < 0.6 ? 1 : 2;
+      const steps = back ? 7 : 13;
+      const color = back ? 5 : rand() < 0.15 ? 5 : rand() < 0.58 ? 1 : 2;
       for (let step = 0; step < steps; step += 1) {
         const u = step / steps;
-        const [sx, sy] = scatter(rand, -Math.PI / 2, 1, 30, diag * 0.32);
+        const [sx, sy] = scatter(rand, -Math.PI / 2, 1, 28, diag * 0.3);
         grass.push({
           x: x + lean * u * u,
           y: base - height * u,
           sx,
           sy,
           d: 0.22 + rand() * 0.24,
-          a: back ? 0.32 + rand() * 0.35 : 0.55 + rand() * 0.4,
+          a: back ? 0.34 + rand() * 0.36 : 0.54 + rand() * 0.4,
           c: color,
           s: 1 + rand() * 1.7,
           ph: phase + u,
@@ -790,87 +1168,14 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
       }
     }
 
-    /* ---- Pond: still water, shore stones, drifting leaves ---- */
-    pondGeo.cx = w * (isOutro ? 0.6 : 0.35);
-    // The outro carries a footer over its lower edge, so its pond sits higher.
-    pondGeo.cy = h * (isOutro ? 0.835 : 0.918);
-    pondGeo.rx = Math.min(w * (isOutro ? 0.17 : 0.24), small ? 150 : isOutro ? 300 : 340);
-    pondGeo.ry = pondGeo.rx * (small ? 0.24 : 0.17);
-
-    // Shore: irregular stones and dark earth around the waterline.
-    const shoreCount = small ? 70 : 140;
-    for (let index = 0; index < shoreCount; index += 1) {
-      const angle = rand() * TAU;
-      const ring = 1 + gauss(rand) * 0.07;
-      const sx0 = pondGeo.cx + Math.cos(angle) * pondGeo.rx * ring;
-      const sy0 = pondGeo.cy + Math.sin(angle) * pondGeo.ry * ring;
-      const roll = rand();
-      push({
-        x: sx0,
-        y: sy0,
-        sx: (rand() - 0.5) * 10,
-        sy: 6 + rand() * 22,
-        d: 0.1 + rand() * 0.3,
-        a: 0.18 + rand() * 0.26,
-        c: roll < 0.5 ? 5 : roll < 0.8 ? 0 : 6,
-        s: 0.8 + rand() * 1.6,
-        ph: rand() * TAU,
-        sp: 0.6 + rand() * 0.8,
-        wob: 0.5 + rand() * 0.8,
-      });
-    }
-
-    // Water surface: short horizontal shimmer streaks.
-    const shimmerCount = small ? 90 : 190;
-    for (let index = 0; index < shimmerCount; index += 1) {
-      const angle = rand() * TAU;
-      const ring = Math.sqrt(rand()) * 0.92;
-      pondShimmer.push({
-        x: pondGeo.cx + Math.cos(angle) * pondGeo.rx * ring,
-        y: pondGeo.cy + Math.sin(angle) * pondGeo.ry * ring * 0.94,
-        len: 5 + rand() * (small ? 12 : 22),
-        drift: (rand() - 0.5) * 0.5,
-        ph: rand() * TAU,
-        a: 0.18 + rand() * 0.26,
-        c: rand() < 0.45 ? 1 : rand() < 0.78 ? 2 : 4,
-        s: 0.8 + rand() * 1.2,
-      });
-    }
-
-    // Ripples: three slow rings expanding across the surface.
-    for (let index = 0; index < 3; index += 1) {
-      ripples.push({
-        x: pondGeo.cx + (rand() - 0.5) * pondGeo.rx * 1.1,
-        y: pondGeo.cy + (rand() - 0.5) * pondGeo.ry * 0.9,
-        ph: rand() * TAU,
-        dur: 7 + rand() * 5,
-        max: 0.35 + rand() * 0.5,
-      });
-    }
-
-    // Floating leaves, bunched where the bank shelters them.
-    for (let bunch = 0; bunch < 3; bunch += 1) {
-      const bx = pondGeo.cx + (rand() - 0.5) * pondGeo.rx * 0.9;
-      const by = pondGeo.cy + (rand() - 0.5) * pondGeo.ry * 0.6;
-      for (let index = 0; index < (small ? 6 : 10); index += 1) {
-        pondLeaves.push({
-          x: bx + gauss(rand) * 11,
-          y: by + gauss(rand) * 4.5,
-          drift: (rand() - 0.5) * 0.8,
-          ph: rand() * TAU,
-          a: 0.16 + rand() * 0.24,
-          c: rand() < 0.5 ? 1 : 2,
-          s: 0.8 + rand() * 1.1,
-        });
-      }
-    }
-
-    /* ---- Wildflowers: sparse cream blooms among the grass ---- */
-    const flowerCount = isOutro ? (small ? 24 : 40) : (small ? 44 : 84);
+    /* ---- 8. Wildflowers & Ferns ---- */
+    const flowerCount = isOutro ? (small ? 26 : 48) : small ? 48 : 92;
     for (let index = 0; index < flowerCount; index += 1) {
       const fx = rand() * w;
-      const base = h * (0.952 + rand() * 0.045);
-      const stem = h * (0.018 + rand() * 0.04);
+      const distPond = Math.abs(fx - pondGeo.cx) / Math.max(1, pondGeo.rx);
+      if (distPond < 0.78 && rand() < 0.8) continue;
+      const base = h * (0.948 + rand() * 0.048);
+      const stem = h * (0.02 + rand() * 0.042);
       const lean = (rand() - 0.5) * 14;
       const phase = rand() * TAU;
       const bloom = rand();
@@ -881,7 +1186,7 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
           x: fx + lean * u * u,
           y: base - stem * u,
           sway: 0.4 + u * 1.6,
-          a: 0.2 + rand() * 0.2,
+          a: 0.24 + rand() * 0.2,
           c: 5,
           s: 0.7 + rand() * 0.7,
           ph: phase + u,
@@ -890,80 +1195,108 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
       for (let petalIndex = 0; petalIndex < 6; petalIndex += 1) {
         const angle = (petalIndex / 6) * TAU + phase;
         flowers.push({
-          x: fx + lean + Math.cos(angle) * 2.4,
-          y: base - stem + Math.sin(angle) * 2.4,
+          x: fx + lean + Math.cos(angle) * 2.5,
+          y: base - stem + Math.sin(angle) * 2.5,
           sway: 1.9,
-          a: 0.34 + rand() * 0.3,
+          a: 0.42 + rand() * 0.3,
           c: petal,
-          s: 0.8 + rand() * 0.8,
+          s: 0.9 + rand() * 0.8,
           ph: phase,
         });
       }
     }
 
-    /* ---- Ferns at the foot of the tree (hero only) ---- */
-    if (!isOutro) {
-      const fernCount = small ? 4 : 7;
-      for (let index = 0; index < fernCount; index += 1) {
-        const fx = w * (0.03 + rand() * 0.2);
-        const fy = h * (0.9 + rand() * 0.05);
-        const length = h * (0.09 + rand() * 0.13);
-        const dir = rand() < 0.5 ? -1 : 1;
-        const lean = dir * (0.5 + rand() * 0.8);
-        const phase = rand() * TAU;
-        const fronds = 26;
-        for (let step = 0; step < fronds; step += 1) {
-          const u = step / fronds;
-          const px = fx + lean * length * u * u;
-          const py = fy - length * u;
-          const leaflets = u < 0.35 ? 2 : u < 0.7 ? 3 : 4;
-          for (let leaf = 0; leaf < leaflets; leaf += 1) {
-            const side = leaf % 2 === 0 ? -1 : 1;
-            const spread = (1 - u * 0.5) * (small ? 3 : 5);
-            ferns.push({
-              x: px + side * spread * (0.4 + leaf * 0.3),
-              y: py - leaf * 0.8,
-              sway: 0.6 + u * 1.4,
-              a: 0.22 + rand() * 0.28,
-              c: rand() < 0.55 ? 1 : 2,
-              s: 0.8 + rand() * 1.1,
-              ph: phase + u * 2,
-            });
-          }
+    const fernCount = isOutro ? (small ? 3 : 5) : small ? 5 : 9;
+    for (let index = 0; index < fernCount; index += 1) {
+      const onRight = index >= fernCount * 0.65;
+      const fx = onRight ? w * (0.8 + rand() * 0.16) : w * (0.04 + rand() * 0.18);
+      const fy = h * (0.9 + rand() * 0.06);
+      const length = h * (0.1 + rand() * 0.14);
+      const dir = onRight ? -1 : rand() < 0.3 ? -1 : 1;
+      const lean = dir * (0.45 + rand() * 0.75);
+      const phase = rand() * TAU;
+      const fronds = 26;
+      for (let step = 0; step < fronds; step += 1) {
+        const u = step / fronds;
+        const px = fx + lean * length * u * u;
+        const py = fy - length * u;
+        const leaflets = u < 0.35 ? 2 : u < 0.7 ? 3 : 4;
+        for (let leaf = 0; leaf < leaflets; leaf += 1) {
+          const side = leaf % 2 === 0 ? -1 : 1;
+          const spread = (1 - u * 0.5) * (small ? 3.2 : 5.5);
+          ferns.push({
+            x: px + side * spread * (0.4 + leaf * 0.3),
+            y: py - leaf * 0.8,
+            sway: 0.6 + u * 1.5,
+            a: 0.28 + rand() * 0.3,
+            c: rand() < 0.55 ? 1 : 2,
+            s: 0.9 + rand() * 1.1,
+            ph: phase + u * 2,
+          });
         }
       }
     }
 
-    // Bank shadow under the blades.
-    const bank = ctx.createLinearGradient(0, h * 0.86, 0, h);
+    // Bank shadow under the pond & grass
+    const bank = ctx.createLinearGradient(0, h * 0.82, 0, h);
     bank.addColorStop(0, 'rgba(6, 14, 10, 0)');
-    bank.addColorStop(0.5, 'rgba(5, 12, 9, 0.82)');
-    bank.addColorStop(1, '#030806');
+    bank.addColorStop(0.55, 'rgba(5, 14, 10, 0.74)');
+    bank.addColorStop(1, '#040a07');
     state.bank = bank;
     state.radius = withFlute ? clamp(Math.hypot(w, h) * 0.012, 8, 15) : 12;
 
-    // Pond water, cached as a gradient in the ellipse's own space.
-    const pondGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, pondGeo.rx);
-    pondGrad.addColorStop(0, 'rgba(34, 74, 56, 0.96)');
-    pondGrad.addColorStop(0.55, 'rgba(20, 50, 39, 0.9)');
-    pondGrad.addColorStop(1, 'rgba(10, 26, 20, 0)');
+    // Pond water gradient: lush deep emerald-teal center reflecting sky light
+    const pondGrad = ctx.createRadialGradient(0, -pondGeo.rx * 0.1, 0, 0, 0, pondGeo.rx * 1.08);
+    pondGrad.addColorStop(0, 'rgba(42, 118, 102, 0.88)');
+    pondGrad.addColorStop(0.38, 'rgba(22, 68, 56, 0.92)');
+    pondGrad.addColorStop(0.76, 'rgba(12, 36, 28, 0.88)');
+    pondGrad.addColorStop(1, 'rgba(6, 18, 13, 0)');
     state.pondGrad = pondGrad;
 
-    /* ---- Ambient spores ---- */
-    const moteCount = small ? 50 : 90;
+    // Precomputed soft inverted canopy & moonlight reflection sheen (zero per-frame alloc)
+    const pondSheen = ctx.createRadialGradient(
+      pondGeo.rx * 0.08,
+      -pondGeo.rx * 0.22,
+      pondGeo.rx * 0.04,
+      pondGeo.rx * 0.04,
+      -pondGeo.rx * 0.04,
+      pondGeo.rx * 0.72,
+    );
+    pondSheen.addColorStop(0, 'rgba(217, 194, 134, 0.16)');
+    pondSheen.addColorStop(0.45, 'rgba(62, 168, 138, 0.12)');
+    pondSheen.addColorStop(1, 'rgba(12, 36, 28, 0)');
+    state.pondSheen = pondSheen;
+
+    // Soft atmospheric canopy mist behind the trees
+    const mist = ctx.createRadialGradient(
+      w * 0.48,
+      h * 0.42,
+      Math.min(w, h) * 0.05,
+      w * 0.48,
+      h * 0.42,
+      Math.max(w, h) * 0.65,
+    );
+    mist.addColorStop(0, 'rgba(34, 88, 66, 0.18)');
+    mist.addColorStop(0.5, 'rgba(18, 48, 36, 0.08)');
+    mist.addColorStop(1, 'rgba(7, 17, 13, 0)');
+    state.mist = mist;
+
+    /* ---- Ambient spores & firefly motes ---- */
+    const moteCount = small ? 42 : 88;
     for (let index = 0; index < moteCount; index += 1) {
+      const roll = rand();
       motes.push({
         x: rand() * w,
         y: rand() * h * 0.92,
-        s: 0.5 + rand() * 1.1,
-        a: 0.1 + rand() * 0.28,
+        s: 0.6 + rand() * 1.4,
+        a: 0.12 + rand() * 0.34,
         ph: rand() * TAU,
-        sp: 0.15 + rand() * 0.4,
-        drift: 4 + rand() * 12,
+        sp: 0.15 + rand() * 0.42,
+        drift: 4 + rand() * 14,
+        c: roll < 0.62 ? 3 : roll < 0.85 ? 10 : 4,
       });
     }
 
-    // Farewell: a handful of quiet glyphs rising through warm light.
     if (isOutro) {
       if (!glyphs.length) buildGlyphs();
       for (let index = 0; index < (small ? 7 : 12); index += 1) {
@@ -1001,33 +1334,38 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
     ctx.globalAlpha = alpha;
     for (const mote of motes) {
       const x =
-        (mote.x +
+        ((mote.x +
           time * mote.drift +
           Math.sin(time * 0.3 + mote.ph) * 14 +
           Math.sin(time * 1.3 + mote.ph * 2) * 26 * energy) %
-          (state.w + 40) -
+          (state.w + 40)) -
         20;
       const y = mote.y + Math.cos(time * mote.sp + mote.ph) * (12 + energy * 7);
-      const a = mote.a * (0.6 + 0.4 * Math.sin(time * mote.sp * 2 + mote.ph));
-      ctx.fillStyle = SWATCH[3][Math.min(STEPS, Math.round(a * STEPS))];
+      const a = mote.a * (0.55 + 0.45 * Math.sin(time * mote.sp * 2 + mote.ph));
+      ctx.fillStyle = SWATCH[mote.c][Math.min(STEPS, Math.round(a * STEPS))];
       const s = mote.s * (1 + energy * 0.35);
       ctx.fillRect(x, y, s, s);
     }
     ctx.restore();
   }
 
-  function drawField(time, progress) {
-    const { w, h, dpr } = state;
+  function drawParticleList(list, time, progress, windMul = 1) {
+    const { w, h } = state;
     const swirl = progress * 0.02;
 
-    for (let index = 0; index < field.length; index += 1) {
-      const p = field[index];
+    for (let index = 0; index < list.length; index += 1) {
+      const p = list[index];
       let local = 0;
       if (progress > p.d) local = smoothstep(clamp((progress - p.d) / 0.42, 0, 1));
 
-      const wob = Math.sin(time * p.sp + p.ph) * p.wob * (1 + local * 2.4) * (1 + state.audio * 0.4);
+      const wob =
+        Math.sin(time * p.sp + p.ph) *
+        p.wob *
+        windMul *
+        (1 + local * 2.4) *
+        (1 + state.audio * 0.42);
       const x = p.x + p.sx * local + wob + Math.sin(p.y * swirl + time * 0.4) * local * 10;
-      const y = p.y + p.sy * local + Math.cos(time * p.sp * 0.9 + p.ph) * p.wob * 0.7;
+      const y = p.y + p.sy * local + Math.cos(time * p.sp * 0.9 + p.ph) * p.wob * 0.55;
       if (x < -40 || x > w + 40 || y < -40 || y > h + 40) continue;
 
       const shimmer = 0.8 + 0.2 * Math.sin(time * p.sp * 1.8 + p.ph * 2);
@@ -1041,9 +1379,6 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
     }
   }
 
-  // Five states from the dossier (§4.2): assembled, loosening, drifting,
-  // integrated, and — because every value is a pure function of scroll
-  // progress — a continuous reverse when the visitor scrolls back up.
   function drawFluteField(time, progress) {
     if (!fluteField.length) return;
     const loosen = phaseWindow(progress, PHASES.assembled, PHASES.loosening);
@@ -1053,15 +1388,11 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
     for (let index = 0; index < fluteField.length; index += 1) {
       const p = fluteField[index];
 
-      // Assembled → loosening: each particle peels off the barrel along the
-      // flute's normal, the foot end leading the head, at its own rate.
       const peel = clamp((loosen - (1 - p.ft) * 0.3) / 0.7, 0, 1);
       const lift = p.lo * smoothstep(peel);
       const driftX = Math.sin(time * 0.5 + p.lp) * lift * 0.5;
       const driftY = Math.cos(time * 0.42 + p.lp * 1.6) * lift * 0.36 - lift * 0.18;
 
-      // Drifting: bezier flight onto the glyph targets, turbulence swelling
-      // mid-path and dying at both ends so nothing moves in lockstep.
       const local = progress > p.md ? smoothstep(clamp((progress - p.md) / p.mv, 0, 1)) : 0;
       const billow = Math.sin(Math.PI * local) * p.tb;
       const turbulenceX = Math.sin(time * p.ts + p.lp + local * 5.2) * 14 * billow;
@@ -1075,8 +1406,6 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
       const x = baseX + (fluteNormal.x * lift + driftX + idleX) * attached + turbulenceX;
       const y = baseY + (fluteNormal.y * lift + driftY + idleY) * attached + turbulenceY;
 
-      // Integrated: arrival is quieter than flight — the note settles into the
-      // forest dust rather than ending in a burst.
       const shimmer = 0.82 + 0.18 * Math.sin(time * p.sp * 1.7 + p.ph * 2);
       const alpha = clamp(p.a * shimmer * blend * (1 - local * 0.25), 0, 1);
       if (alpha < 0.02) continue;
@@ -1111,7 +1440,6 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
     ctx.restore();
   }
 
-  // Scroll burst: each note flies up and out from a finger hole, fading fast.
   function drawBursts(time, progress) {
     if (!bursts.length) return;
     ctx.save();
@@ -1121,8 +1449,15 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
       const eased = 1 - Math.pow(1 - local, 3);
       const pop = 1 + Math.sin(Math.min(1, local * 1.15) * Math.PI) * 0.22;
       const x = b.ox + b.dx * eased + Math.sin(time * 0.6 + b.ph) * 7 * eased;
-      const y = b.oy + b.dy * eased - Math.sin(eased * Math.PI) * b.lift + Math.cos(time * 0.5 + b.ph) * 6 * eased;
-      const alpha = smoothstep(clamp(local / 0.14, 0, 1)) * (1 - smoothstep(clamp((local - 0.72) / 0.28, 0, 1))) * 0.95;
+      const y =
+        b.oy +
+        b.dy * eased -
+        Math.sin(eased * Math.PI) * b.lift +
+        Math.cos(time * 0.5 + b.ph) * 6 * eased;
+      const alpha =
+        smoothstep(clamp(local / 0.14, 0, 1)) *
+        (1 - smoothstep(clamp((local - 0.72) / 0.28, 0, 1))) *
+        0.95;
       const step = Math.min(STEPS, Math.max(0, Math.round(alpha * STEPS)));
       ctx.fillStyle = SWATCH[b.c][step];
       const rot = b.rot + b.spin * eased * 2 + Math.sin(time * 0.4 + b.ph) * 0.07;
@@ -1130,7 +1465,12 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
       const sin = Math.sin(rot);
       const scale = b.scale * pop * (0.6 + 0.4 * eased);
       for (const [gx, gy] of b.glyph) {
-        ctx.fillRect(x + (gx * cos - gy * sin) * scale, y + (gx * sin + gy * cos) * scale, b.dot, b.dot);
+        ctx.fillRect(
+          x + (gx * cos - gy * sin) * scale,
+          y + (gx * sin + gy * cos) * scale,
+          b.dot,
+          b.dot,
+        );
       }
     }
     ctx.restore();
@@ -1144,7 +1484,10 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
     for (const d of drifters) {
       let y = (d.y - 30 - time * d.rise) % range;
       y = ((y % range) + range) % range + 30;
-      const x = d.x + Math.sin(time * 0.3 + d.ph) * (d.sway + state.audio * 10) + Math.sin(time * 0.13 + d.ph * 2) * 12;
+      const x =
+        d.x +
+        Math.sin(time * 0.3 + d.ph) * (d.sway + state.audio * 10) +
+        Math.sin(time * 0.13 + d.ph * 2) * 12;
       const alpha = d.alpha * (0.65 + 0.35 * Math.sin(time * 0.4 + d.ph * 2));
       if (alpha < 0.02 || x < -40 || x > w + 40) continue;
       const step = Math.min(STEPS, Math.max(0, Math.round(alpha * STEPS)));
@@ -1165,73 +1508,111 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
   function drawBank() {
     const { w, h } = state;
     ctx.fillStyle = state.bank;
-    ctx.fillRect(0, h * 0.86, w, h * 0.14);
+    ctx.fillRect(0, h * 0.82, w, h * 0.18);
   }
 
-  // Ground shadow first, then the pond sits in it, then the blades overlap its near shore.
   function drawPond(time) {
     const { cx, cy, rx, ry } = pondGeo;
     if (!rx) return;
     const ratio = ry / rx;
 
-    // Water body: a cached radial gradient squashed into the ellipse.
+    // Organic irregular water body
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(1, ratio);
     ctx.fillStyle = state.pondGrad;
     ctx.beginPath();
-    ctx.arc(0, 0, rx, 0, TAU);
+    const segs = 44;
+    for (let i = 0; i <= segs; i += 1) {
+      const a = (i / segs) * TAU;
+      const r = rx * pondShoreR(a);
+      const px = Math.cos(a) * r;
+      const py = Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
     ctx.fill();
+
+    // Subtle luminous shoreline lip
+    ctx.strokeStyle = 'rgba(116, 174, 146, 0.18)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Soft inverted canopy & moonlight reflection sheen inside the water
+    if (state.pondSheen) {
+      ctx.fillStyle = state.pondSheen;
+      ctx.fill();
+    }
     ctx.restore();
 
-    // Shimmer: short streaks sliding on the surface.
+    // Smooth dark mossy shore boulders
     ctx.save();
-    const boost = isOutro ? 1.4 : 1;
+    for (const s of pondStones) {
+      ctx.save();
+      ctx.translate(s.x, s.y);
+      ctx.rotate(s.rot);
+      ctx.fillStyle = 'rgba(20, 30, 24, 0.82)';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, s.rx, s.ry, 0, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(98, 128, 86, 0.24)';
+      ctx.beginPath();
+      ctx.ellipse(-s.rx * 0.14, -s.ry * 0.35, s.rx * 0.65, s.ry * 0.42, 0, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+
+    // Shimmer streaks reflecting canopy light & moonlight
+    const boost = isOutro ? 1.35 : 1;
     const energy = state.audio;
     for (const s of pondShimmer) {
       const drift =
-        Math.sin(time * 0.24 + s.ph) * (6 + energy * 9) + Math.sin(time * 0.11 + s.ph * 2) * 5;
+        Math.sin(time * 0.24 + s.ph) * (6 + energy * 10) + Math.sin(time * 0.11 + s.ph * 2) * 5;
       const alpha = s.a * boost * (0.55 + 0.45 * Math.sin(time * 0.6 + s.ph));
       ctx.fillStyle = SWATCH[s.c][Math.min(STEPS, Math.max(0, Math.round(alpha * STEPS)))];
       ctx.fillRect(s.x + drift, s.y, s.len, s.s);
     }
-    ctx.restore();
 
-    // Ripples: slow rings widening and fading.
+    // Concentric ripples expanding gently
     ctx.save();
     ctx.lineWidth = 1;
     for (const r of ripples) {
       const t = ((time + r.ph) % r.dur) / r.dur;
-      const rad = Math.max(1, r.max * rx * (0.15 + 0.85 * t));
-      const alpha = (1 - t) * 0.42 * boost * (1 + energy * 0.5);
+      const rad = Math.max(1, r.max * rx * (0.14 + 0.86 * t));
+      const alpha = (1 - t) * 0.48 * boost * (1 + energy * 0.5);
       const step = Math.min(STEPS, Math.max(0, Math.round(alpha * STEPS)));
       const halo = Math.min(STEPS, Math.max(0, Math.round(alpha * 0.35 * STEPS)));
-      // A faint outer ring softens the leading edge of each ripple.
-      ctx.strokeStyle = SWATCH[2][halo];
+      ctx.strokeStyle = SWATCH[10][halo];
       ctx.beginPath();
-      ctx.ellipse(r.x, r.y, rad * 1.14, rad * 1.14 * ratio, 0, 0, TAU);
+      ctx.ellipse(r.x, r.y, rad * 1.15, rad * 1.15 * ratio, 0, 0, TAU);
       ctx.stroke();
-      ctx.strokeStyle = SWATCH[2][step];
+      ctx.strokeStyle = SWATCH[4][Math.min(step, Math.round(step * 0.65))];
       ctx.beginPath();
       ctx.ellipse(r.x, r.y, rad, rad * ratio, 0, 0, TAU);
       ctx.stroke();
     }
     ctx.restore();
 
-    // Floating leaves.
-    ctx.save();
+    // Floating leaves on the water surface
     for (const leaf of pondLeaves) {
       const x = leaf.x + Math.sin(time * 0.18 + leaf.ph) * 9 + Math.cos(time * 0.07 + leaf.ph) * 5;
       const y = leaf.y + Math.cos(time * 0.22 + leaf.ph) * 1.6;
       ctx.fillStyle = SWATCH[leaf.c][Math.min(STEPS, Math.max(0, Math.round(leaf.a * STEPS)))];
-      ctx.fillRect(x, y, leaf.s * 1.6, leaf.s);
+      ctx.fillRect(x, y, leaf.s * 2.1, leaf.s * 1.05);
     }
-    ctx.restore();
+
+    // Reeds flanking the pond banks
+    for (const r of reeds) {
+      const sway = Math.sin(time * 0.62 + r.ph) * r.sway * (1 + energy * 0.5);
+      ctx.fillStyle = SWATCH[r.c][Math.min(STEPS, Math.max(0, Math.round(r.a * STEPS)))];
+      ctx.fillRect(r.x + sway, r.y, r.s, r.s * 1.4);
+    }
   }
 
   function drawUnderstory(time) {
     const energy = state.audio;
-    ctx.save();
     for (const f of flowers) {
       const sway = Math.sin(time * 0.7 + f.ph) * f.sway * (1 + energy * 0.5);
       const alpha = f.a * (0.85 + 0.15 * Math.sin(time * 1.1 + f.ph));
@@ -1244,7 +1625,6 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
       ctx.fillStyle = SWATCH[frond.c][Math.min(STEPS, Math.max(0, Math.round(alpha * STEPS)))];
       ctx.fillRect(frond.x + sway, frond.y, frond.s * 1.5, frond.s);
     }
-    ctx.restore();
   }
 
   function drawGrass(time, progress) {
@@ -1269,7 +1649,6 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
 
   function draw(time) {
     const { w, h, progress } = state;
-    // One loudness sample per frame; every layer below reads it from state.
     state.audio = audio ? clamp(Number(audio()) || 0, 0, 1) : 0;
     ctx.clearRect(0, 0, w, h);
 
@@ -1279,9 +1658,16 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
     ctx.scale(zoom, zoom);
     ctx.translate(-w / 2, -h / 2);
 
-    drawMotes(time, isOutro ? 1 : 1 - progress * 0.7);
+    // Subtle forest depth mist
+    if (state.mist) {
+      ctx.fillStyle = state.mist;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    drawParticleList(backField, time, progress, 0.7);
+    drawMotes(time, isOutro ? 1 : 1 - progress * 0.65);
     drawGlow(time, progress, clamp(1 - progress / 0.38, 0, 1));
-    drawField(time, progress);
+    drawParticleList(field, time, progress, 1);
     drawFluteField(time, progress);
     drawBank();
     drawPond(time);
