@@ -590,6 +590,24 @@ body:not(.is-ready) .hero-stage {
   color: rgba(182, 200, 155, 0.85);
 }
 
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px 26px;
+  margin-top: 26px;
+}
+.hero-link {
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(242, 238, 225, 0.32);
+  color: var(--ivory-dim);
+  transition: color 0.3s var(--ease), border-color 0.3s var(--ease);
+}
+.hero-link:hover {
+  color: var(--gold-soft);
+  border-color: var(--gold);
+}
+
 .hero-scroll {
   position: absolute;
   z-index: 6;
@@ -646,6 +664,9 @@ body:not(.is-ready) .hero-stage {
 }
 .hero-copy > *:nth-child(4) {
   transition-delay: 0.36s;
+}
+.hero-copy > *:nth-child(5) {
+  transition-delay: 0.44s;
 }
 body:not(.is-ready) .hero-copy > *,
 body:not(.is-ready) .hero-scroll {
