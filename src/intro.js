@@ -169,6 +169,9 @@ export function initIntro({ reduced, onDone }) {
   let fallbackTimer = 0;
   let removeTimer = 0;
   let lastEmitAt = -1;
+  const cursorRipples = Array.from({ length: 5 }, () => ({ x: 0, y: 0, age: 1, active: false }));
+  let cursorRippleIndex = 0;
+  let lastCursorRippleAt = -1;
 
   function bakeFeatherFromImage(img) {
     const maxDim = 380;
@@ -264,7 +267,7 @@ export function initIntro({ reduced, onDone }) {
     revealGrad.addColorStop(1, 'rgba(3, 8, 6, 0)');
 
     // Beat 1: dim, slow drifting particles present from the first frame.
-    const ambientCount = small ? 14 : 22;
+    const ambientCount = small ? 20 : 34;
     ambientMotes = Array.from({ length: ambientCount }, (_, index) => {
       const rand = mulberry32(index * 431 + 13);
       const r = rand();
@@ -281,7 +284,7 @@ export function initIntro({ reduced, onDone }) {
     });
 
     // Beat 2: sparse low-contrast particles riding inside the narrow wind band.
-    const windCount = small ? 14 : 28;
+    const windCount = small ? 24 : 48;
     windBandMotes = Array.from({ length: windCount }, (_, index) => {
       const rand = mulberry32(index * 613 + 9);
       const r = rand();
@@ -299,7 +302,7 @@ export function initIntro({ reduced, onDone }) {
     });
 
     // Beat 4: sparse curling wake trail shed softly behind the feather.
-    trail = Array.from({ length: small ? 20 : 44 }, () => ({
+    trail = Array.from({ length: small ? 30 : 64 }, () => ({
       active: false,
       x: 0,
       y: 0,
@@ -482,13 +485,15 @@ export function initIntro({ reduced, onDone }) {
     featherCtx.clearRect(0, 0, bw, bh);
     featherCtx.drawImage(baseFeatherCanvas, 0, 0);
 
-    if (pose.rawT > 0.26 && pose.rawT < 0.74) {
-      const sheenT = (pose.rawT - 0.26) / 0.48;
+    if (pose.rawT > 0.22 && pose.rawT < 0.78) {
+      const sheenT = (pose.rawT - 0.22) / 0.56;
       const sheenEnv = Math.sin(sheenT * Math.PI);
-      const sx = lerp(-bw * 0.45, bw * 1.45, sheenT);
-      const sheenGrad = featherCtx.createLinearGradient(sx - 44, 0, sx + 44, bh * 0.45);
+      const sx = lerp(-bw * 0.4, bw * 1.4, sheenT);
+      const sheenGrad = featherCtx.createLinearGradient(sx - 56, 0, sx + 56, bh * 0.45);
       sheenGrad.addColorStop(0, 'rgba(232, 224, 198, 0)');
-      sheenGrad.addColorStop(0.5, `rgba(218, 224, 200, ${(0.24 * sheenEnv).toFixed(3)})`);
+      sheenGrad.addColorStop(0.28, `rgba(78, 146, 126, ${(0.12 * sheenEnv).toFixed(3)})`);
+      sheenGrad.addColorStop(0.52, `rgba(232, 214, 158, ${(0.24 * sheenEnv).toFixed(3)})`);
+      sheenGrad.addColorStop(0.76, `rgba(72, 112, 142, ${(0.1 * sheenEnv).toFixed(3)})`);
       sheenGrad.addColorStop(1, 'rgba(232, 224, 198, 0)');
       featherCtx.globalCompositeOperation = 'source-atop';
       featherCtx.fillStyle = sheenGrad;
@@ -506,6 +511,36 @@ export function initIntro({ reduced, onDone }) {
     ctx.restore();
   }
 
+  function drawCursorRipples(dt) {
+    for (const ripple of cursorRipples) {
+      if (!ripple.active) continue;
+      ripple.age += dt;
+      if (ripple.age >= 0.9) {
+        ripple.active = false;
+        continue;
+      }
+      const progress = ripple.age / 0.9;
+      const radius = 4 + progress * (small ? 32 : 48);
+      ctx.beginPath();
+      ctx.arc(ripple.x, ripple.y, radius, 0, TAU);
+      ctx.strokeStyle = swatch(progress < 0.55 ? 0 : 1, (1 - progress) * 0.2);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+  }
+
+  function onPointerMove(event) {
+    const rect = intro.getBoundingClientRect();
+    if (lastCursorRippleAt >= 0 && event.timeStamp - lastCursorRippleAt < 110) return;
+    lastCursorRippleAt = event.timeStamp;
+    const ripple = cursorRipples[cursorRippleIndex];
+    cursorRippleIndex = (cursorRippleIndex + 1) % cursorRipples.length;
+    ripple.x = event.clientX - rect.left;
+    ripple.y = event.clientY - rect.top;
+    ripple.age = 0;
+    ripple.active = true;
+  }
+
   function draw(p, dt) {
     const elapsedSec = (p * totalDuration) / 1000;
     ctx.clearRect(0, 0, width, height);
@@ -513,6 +548,7 @@ export function initIntro({ reduced, onDone }) {
     drawAmbient(p, elapsedSec);
     drawPondLightReveal(p);
     drawWindBand(p, elapsedSec);
+    drawCursorRipples(dt);
 
     const pose = featherPose(p);
     if (dt > 0 && p >= 0.14 && p <= 0.84) {
@@ -549,6 +585,7 @@ export function initIntro({ reduced, onDone }) {
 
   function cleanupListeners() {
     window.removeEventListener('resize', layout);
+    intro.removeEventListener('pointermove', onPointerMove);
     window.removeEventListener('keydown', onKeydown);
     skip?.removeEventListener('click', finish);
     if (failSafeTimer) {
@@ -609,6 +646,7 @@ export function initIntro({ reduced, onDone }) {
 
   layout();
   window.addEventListener('resize', layout, { passive: true });
+  intro.addEventListener('pointermove', onPointerMove, { passive: true });
   window.addEventListener('keydown', onKeydown);
   skip?.addEventListener('click', finish);
   // Fail-safe ensures the site is never blocked if animation stalls or fails.
