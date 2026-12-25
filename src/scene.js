@@ -322,7 +322,7 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
     ferns = [];
     silhouettes = [];
 
-    const density = isOutro ? 0.62 : 1;
+    const density = isOutro ? 0.72 : 1.16;
 
     // Helper: organic particle limb / trunk segment along a cubic bezier
     const buildLimb = (
@@ -1096,7 +1096,7 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
     }
 
     // Water surface: fine, quiet low-contrast reflection ribbons instead of busy dashes
-    const shimmerCount = small ? 48 : 96;
+    const shimmerCount = Math.round((small ? 48 : 96) * (isOutro ? 1.18 : 1.55));
     for (let index = 0; index < shimmerCount; index += 1) {
       const angle = rand() * TAU;
       const shore = pondShoreR(angle);
@@ -1114,7 +1114,7 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
     }
 
     // Slow, nearly imperceptible concentric ripples
-    for (let index = 0; index < 3; index += 1) {
+    for (let index = 0; index < (isOutro ? 3 : 4); index += 1) {
       ripples.push({
         x: pondGeo.cx + (rand() - 0.5) * pondGeo.rx * 0.85,
         y: pondGeo.cy + (rand() - 0.5) * pondGeo.ry * 0.65,
@@ -1128,7 +1128,7 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
     for (let bunch = 0; bunch < 4; bunch += 1) {
       const bx = pondGeo.cx + (rand() - 0.5) * pondGeo.rx * 1.1;
       const by = pondGeo.cy + (rand() - 0.5) * pondGeo.ry * 0.65;
-      for (let index = 0; index < (small ? 5 : 9); index += 1) {
+      for (let index = 0; index < (small ? 7 : 13); index += 1) {
         pondLeaves.push({
           x: bx + gauss(rand) * 14,
           y: by + gauss(rand) * 5,
@@ -1304,7 +1304,7 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
     state.mist = mist;
 
     /* ---- Ambient spores & firefly motes ---- */
-    const moteCount = small ? 42 : 88;
+    const moteCount = Math.round((small ? 42 : 88) * 1.28);
     for (let index = 0; index < moteCount; index += 1) {
       const roll = rand();
       motes.push({
