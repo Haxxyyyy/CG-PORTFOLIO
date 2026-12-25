@@ -136,6 +136,7 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
   let reeds = [];
   let flowers = [];
   let ferns = [];
+  let silhouettes = [];
   const pondGeo = { cx: 0, cy: 0, rx: 0, ry: 0 };
   let small = false;
   let fluteIndex = 0;
@@ -319,6 +320,7 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
     reeds = [];
     flowers = [];
     ferns = [];
+    silhouettes = [];
 
     const density = isOutro ? 0.62 : 1;
 
@@ -765,9 +767,9 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
     /* ---- 5. Bansuri: bore, embouchure, bindings, seven finger holes ---- */
     if (withFlute) {
       const x0 = small ? 0.04 * w : 0.43 * w;
-      const y0 = small ? 0.70 * h : 0.695 * h;
+      const y0 = small ? 0.75 * h : 0.695 * h;
       const x1 = small ? 0.96 * w : 0.97 * w;
-      const y1 = small ? 0.60 * h : 0.575 * h;
+      const y1 = small ? 0.67 * h : 0.575 * h;
       const length = Math.hypot(x1 - x0, y1 - y0);
       const angle = Math.atan2(y1 - y0, x1 - x0);
       const nx = -Math.sin(angle);
@@ -1083,32 +1085,42 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
       }
     }
 
-    // Water surface shimmer streaks reflecting the canopy & moonlight
-    const shimmerCount = small ? 130 : 280;
+    // Subtle dark dusk trunk silhouettes drawn softly behind the particles
+    silhouettes = [
+      { x: w * (isOutro ? 0.01 : 0.025), topW: small ? 28 : 48, botW: small ? 64 : 108, alpha: 0.56, lean: w * 0.012 },
+      { x: w * 0.94, topW: small ? 22 : 36, botW: small ? 48 : 80, alpha: 0.36, lean: -w * 0.018 },
+      { x: w * 0.77, topW: small ? 12 : 20, botW: small ? 26 : 44, alpha: 0.24, lean: w * 0.008 },
+    ];
+    if (!small) {
+      silhouettes.push({ x: w * 0.17, topW: 16, botW: 34, alpha: 0.2, lean: -w * 0.006 });
+    }
+
+    // Water surface: fine, quiet low-contrast reflection ribbons instead of busy dashes
+    const shimmerCount = small ? 48 : 96;
     for (let index = 0; index < shimmerCount; index += 1) {
       const angle = rand() * TAU;
       const shore = pondShoreR(angle);
-      const ring = Math.sqrt(rand()) * 0.9 * shore;
+      const ring = Math.sqrt(rand()) * 0.88 * shore;
       const roll = rand();
       pondShimmer.push({
         x: pondGeo.cx + Math.cos(angle) * pondGeo.rx * ring,
-        y: pondGeo.cy + Math.sin(angle) * pondGeo.ry * ring * 0.92,
-        len: 6 + rand() * (small ? 14 : 26),
+        y: pondGeo.cy + Math.sin(angle) * pondGeo.ry * ring * 0.9,
+        len: 10 + rand() * (small ? 18 : 38),
         ph: rand() * TAU,
-        a: 0.2 + rand() * 0.34,
-        c: roll < 0.38 ? 10 : roll < 0.68 ? 2 : roll < 0.88 ? 4 : 3,
-        s: 0.9 + rand() * 1.3,
+        a: 0.07 + rand() * 0.14,
+        c: roll < 0.48 ? 10 : roll < 0.78 ? 2 : roll < 0.92 ? 4 : 3,
+        s: 0.7 + rand() * 0.45,
       });
     }
 
-    // Concentric ripples expanding gently
-    for (let index = 0; index < 4; index += 1) {
+    // Slow, nearly imperceptible concentric ripples
+    for (let index = 0; index < 3; index += 1) {
       ripples.push({
-        x: pondGeo.cx + (rand() - 0.5) * pondGeo.rx * 0.95,
-        y: pondGeo.cy + (rand() - 0.5) * pondGeo.ry * 0.72,
-        ph: rand() * 10,
-        dur: 6.5 + rand() * 4.5,
-        max: 0.28 + rand() * 0.42,
+        x: pondGeo.cx + (rand() - 0.5) * pondGeo.rx * 0.85,
+        y: pondGeo.cy + (rand() - 0.5) * pondGeo.ry * 0.65,
+        ph: rand() * 14,
+        dur: 9.5 + rand() * 4.5,
+        max: 0.26 + rand() * 0.36,
       });
     }
 
@@ -1267,17 +1279,25 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
     pondSheen.addColorStop(1, 'rgba(12, 36, 28, 0)');
     state.pondSheen = pondSheen;
 
-    // Soft atmospheric canopy mist behind the trees
+    // Soft atmospheric canopy mist & low dusk horizon glow behind the trees
+    const duskSky = ctx.createLinearGradient(0, 0, 0, h);
+    duskSky.addColorStop(0, 'rgba(5, 13, 10, 0.5)');
+    duskSky.addColorStop(0.54, 'rgba(13, 33, 25, 0.08)');
+    duskSky.addColorStop(0.78, 'rgba(26, 68, 58, 0.16)');
+    duskSky.addColorStop(0.9, 'rgba(64, 54, 34, 0.08)');
+    duskSky.addColorStop(1, 'rgba(4, 10, 7, 0.45)');
+    state.duskSky = duskSky;
+
     const mist = ctx.createRadialGradient(
       w * 0.48,
-      h * 0.42,
-      Math.min(w, h) * 0.05,
+      h * 0.46,
+      Math.min(w, h) * 0.06,
       w * 0.48,
-      h * 0.42,
-      Math.max(w, h) * 0.65,
+      h * 0.46,
+      Math.max(w, h) * 0.62,
     );
-    mist.addColorStop(0, 'rgba(34, 88, 66, 0.18)');
-    mist.addColorStop(0.5, 'rgba(18, 48, 36, 0.08)');
+    mist.addColorStop(0, 'rgba(30, 76, 58, 0.14)');
+    mist.addColorStop(0.52, 'rgba(16, 44, 34, 0.06)');
     mist.addColorStop(1, 'rgba(7, 17, 13, 0)');
     state.mist = mist;
 
@@ -1564,31 +1584,31 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
     }
     ctx.restore();
 
-    // Shimmer streaks reflecting canopy light & moonlight
-    const boost = isOutro ? 1.35 : 1;
+    // Quiet dusk shimmer ribbons reflecting canopy light & moonlight
+    const boost = isOutro ? 1.25 : 1;
     const energy = state.audio;
     for (const s of pondShimmer) {
       const drift =
-        Math.sin(time * 0.24 + s.ph) * (6 + energy * 10) + Math.sin(time * 0.11 + s.ph * 2) * 5;
-      const alpha = s.a * boost * (0.55 + 0.45 * Math.sin(time * 0.6 + s.ph));
+        Math.sin(time * 0.14 + s.ph) * (3 + energy * 7) + Math.sin(time * 0.07 + s.ph * 2) * 3;
+      const alpha = s.a * boost * (0.65 + 0.35 * Math.sin(time * 0.35 + s.ph));
       ctx.fillStyle = SWATCH[s.c][Math.min(STEPS, Math.max(0, Math.round(alpha * STEPS)))];
       ctx.fillRect(s.x + drift, s.y, s.len, s.s);
     }
 
-    // Concentric ripples expanding gently
+    // Concentric ripples expanding very slowly
     ctx.save();
-    ctx.lineWidth = 1;
+    ctx.lineWidth = 0.9;
     for (const r of ripples) {
       const t = ((time + r.ph) % r.dur) / r.dur;
-      const rad = Math.max(1, r.max * rx * (0.14 + 0.86 * t));
-      const alpha = (1 - t) * 0.48 * boost * (1 + energy * 0.5);
+      const rad = Math.max(1, r.max * rx * (0.16 + 0.84 * t));
+      const alpha = (1 - t) * 0.34 * boost * (1 + energy * 0.4);
       const step = Math.min(STEPS, Math.max(0, Math.round(alpha * STEPS)));
-      const halo = Math.min(STEPS, Math.max(0, Math.round(alpha * 0.35 * STEPS)));
+      const halo = Math.min(STEPS, Math.max(0, Math.round(alpha * 0.3 * STEPS)));
       ctx.strokeStyle = SWATCH[10][halo];
       ctx.beginPath();
       ctx.ellipse(r.x, r.y, rad * 1.15, rad * 1.15 * ratio, 0, 0, TAU);
       ctx.stroke();
-      ctx.strokeStyle = SWATCH[4][Math.min(step, Math.round(step * 0.65))];
+      ctx.strokeStyle = SWATCH[4][Math.min(step, Math.round(step * 0.55))];
       ctx.beginPath();
       ctx.ellipse(r.x, r.y, rad, rad * ratio, 0, 0, TAU);
       ctx.stroke();
@@ -1647,6 +1667,35 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
     }
   }
 
+  function drawSilhouettes(alpha) {
+    if (!silhouettes.length || alpha <= 0.01) return;
+    const { h } = state;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    for (let i = 0; i < silhouettes.length; i += 1) {
+      const s = silhouettes[i];
+      ctx.fillStyle = SWATCH[5][Math.min(STEPS, Math.round(s.alpha * STEPS))];
+      ctx.beginPath();
+      ctx.moveTo(s.x - s.botW * 0.5, h);
+      ctx.quadraticCurveTo(
+        s.x - s.topW * 0.72 + s.lean,
+        h * 0.48,
+        s.x - s.topW * 0.5,
+        0,
+      );
+      ctx.lineTo(s.x + s.topW * 0.5, 0);
+      ctx.quadraticCurveTo(
+        s.x + s.topW * 0.48 + s.lean,
+        h * 0.5,
+        s.x + s.botW * 0.5,
+        h,
+      );
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function draw(time) {
     const { w, h, progress } = state;
     state.audio = audio ? clamp(Number(audio()) || 0, 0, 1) : 0;
@@ -1658,13 +1707,18 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
     ctx.scale(zoom, zoom);
     ctx.translate(-w / 2, -h / 2);
 
-    // Subtle forest depth mist
+    // Subtle dusk sky wash & forest depth mist
+    if (state.duskSky) {
+      ctx.fillStyle = state.duskSky;
+      ctx.fillRect(0, 0, w, h);
+    }
     if (state.mist) {
       ctx.fillStyle = state.mist;
       ctx.fillRect(0, 0, w, h);
     }
 
-    drawParticleList(backField, time, progress, 0.7);
+    drawSilhouettes(isOutro ? 0.9 : clamp(1 - progress * 0.95, 0, 1));
+    drawParticleList(backField, time, progress, 0.55);
     drawMotes(time, isOutro ? 1 : 1 - progress * 0.65);
     drawGlow(time, progress, clamp(1 - progress / 0.38, 0, 1));
     drawParticleList(field, time, progress, 1);

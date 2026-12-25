@@ -22,19 +22,20 @@ No Three.js, React, TypeScript, WebGL or GLSL. The dossier recommends them; that
 
 | File | Responsibility |
 |---|---|
-| `src/main.js` | Bootstrap: Lenis + ScrollTrigger, intro handoff, masthead state, anchor scrolling, reveal observer, act rail, audio library, film reels, booking form (JSON POST to `VITE_BOOKING_ENDPOINT` with honeypot and cooldown, `mailto:` fallback) |
+| `src/main.js` | Bootstrap: Lenis + ScrollTrigger, intro handoff, masthead state, anchor scrolling, reveal observer, act rail, audio library (precomputed track durations), film reels, booking form (JSON POST to `VITE_BOOKING_ENDPOINT` with honeypot and cooldown, `mailto:` fallback) |
 | `src/audio-level.js` | Analyser tap that turns the ambience and music output into one smoothed 0–1 energy value |
-| `src/intro.js` | Loading overlay: procedural peacock feathers carried left→right on a breeze, progress bar, skip |
+| `src/intro.js` | Film-title opening (~3.6 s): dark haze, narrow wind band, existing `peacock-feather.webp` gliding left→right with a single passing sheen, once per session (`sessionStorage`), skip button + `Escape`, immediate skip under `prefers-reduced-motion`, fail-safe timeout |
 | `src/hero.js` | `initHero` (ScrollTrigger pin over `+=135%`, scrubbed progress, copy fade) and `initOutro` |
-| `src/scene.js` | `createScene(canvas, {mode, audio})`: procedural particle forest, bansuri, grass, motes, scroll disassociation, note burst and audio-reactive sway |
+| `src/forest-ambient.js` | Quiet fixed ambient canvas behind the seven acts (sparse drifting pollen and leaves, cached colour swatches, removed under `prefers-reduced-motion`) |
+| `src/scene.js` | `createScene(canvas, {mode, audio})`: dusk tree silhouettes, procedural trunk/roots/boughs/sparse edge vines, quiet reflective pond with slow ripples, bansuri, scroll disassociation, note burst and audio-reactive sway |
 
 ## Scene model
 
 `createScene` is self-contained per canvas and exposes `setProgress(0..1)`, `stop()`, `start()`.
 
-- **Modes:** `hero` (tree + branch + vines + grass + flute) and `outro` (same environment, no flute, calmer grass).
-- **Layout:** particle positions are computed once per resize from deterministic Halton/random streams into plain arrays (`field`, `fluteField`, `grass`, `motes`, `drifters`, `bursts`).
-- **Palette:** nine cached rgba swatches (`PALETTE`/`SWATCH`) so the frame loop never builds colour strings.
+- **Modes:** `hero` (dusk silhouettes + trunk/roots + framing boughs + edge vines + quiet pond + grass + flute) and `outro` (same clearing, no flute, calmer grass).
+- **Layout:** particle positions and dusk trunk silhouettes are computed once per resize from deterministic Halton/random streams into plain arrays (`backField`, `field`, `fluteField`, `grass`, `motes`, `drifters`, `bursts`, `silhouettes`).
+- **Palette:** cached rgba swatches (`PALETTE`/`SWATCH`) and cached canvas gradients (`pondGrad`, `pondSheen`, `duskSky`, `mist`, `bank`) so the frame loop allocates nothing.
 - **Scroll:** `setProgress` runs the dossier's five flute states as pure functions of progress — assembled (0–0.16, idle), loosening (0.16–0.36, per-particle peel along the barrel normal, foot end first), drifting (0.32–0.64, bezier flight with mid-path turbulence), integrated (0.64–0.92, settle and fade into the dust), and reverse (the same curves played backwards when scrolling up). It also drives (a) the musical-note burst that lifts off the finger holes as drifting starts, (b) grass/field loosening, and (c) a small camera zoom.
 - **Motion:** idle sway is time-based, so the scene keeps moving when scrolling stops.
 - **Audio:** ambience and music are each tapped by an `AnalyserNode` (`src/audio-level.js`); the loudest low-band level, smoothed with a fast attack and slow release, scales grass/flower sway, mote drift, pond shimmer, understory and the flute glow. Silent or reduced-motion pages read zero and look exactly as before.

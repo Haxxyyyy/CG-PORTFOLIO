@@ -157,32 +157,28 @@ const formatTime = (seconds) => {
 };
 
 const tracks = [...document.querySelectorAll('.track')].map((row) => {
+  const precomputed = Number(row.dataset.duration || 0);
   const entry = {
     row,
     src: row.dataset.src,
     seek: row.querySelector('.track-seek'),
     time: row.querySelector('.track-time'),
     button: row.querySelector('.track-play'),
-    duration: 0,
+    duration: Number.isFinite(precomputed) && precomputed > 0 ? precomputed : 0,
   };
   if (entry.src) {
     entry.seek.disabled = true;
-    const probe = new Audio();
-    probe.preload = 'metadata';
-    probe.src = entry.src;
-    probe.addEventListener(
-      'loadedmetadata',
-      () => {
-        entry.duration = probe.duration;
-        if (active !== entry) entry.time.textContent = formatTime(probe.duration);
-      },
-      { once: true },
-    );
+    if (entry.duration > 0) entry.time.textContent = formatTime(entry.duration);
   }
   return entry;
 });
 
 let active = null;
+
+player.addEventListener('loadedmetadata', () => {
+  if (!active || !Number.isFinite(player.duration) || player.duration <= 0) return;
+  active.duration = player.duration;
+});
 
 function paintSeek(entry, ratio) {
   entry.seek.style.setProperty('--seek', `${ratio * 100}%`);
