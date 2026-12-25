@@ -101,7 +101,7 @@ if (reduced) {
 
 /* Act rail */
 const rail = document.querySelector('.act-rail');
-const railSections = ['artist', 'listen', 'film', 'sight', 'instrument', 'live', 'book']
+const railSections = ['listen', 'film', 'artist', 'sight', 'instrument', 'live', 'book']
   .map((id) => document.getElementById(id))
   .filter(Boolean);
 
@@ -278,13 +278,36 @@ reels.forEach((video) => {
   video.addEventListener('pause', () => ambience.duck(false));
 });
 
-/* Booking form */
+/* Booking form & direct contact */
 const form = document.querySelector('.booking');
-const bookingEmail = import.meta.env.VITE_BOOKING_EMAIL;
-const bookingEndpoint = import.meta.env.VITE_BOOKING_ENDPOINT;
+const bookingEmail = (import.meta.env.VITE_BOOKING_EMAIL || '').trim();
+const bookingEndpoint = (import.meta.env.VITE_BOOKING_ENDPOINT || '').trim();
+const bookingWhatsapp = (import.meta.env.VITE_BOOKING_WHATSAPP || '').replace(/\D/g, '');
+const artistLocation = (import.meta.env.VITE_ARTIST_LOCATION || '').trim();
 const MAX_MESSAGE = 1500;
 const RESEND_COOLDOWN = 20_000;
 const formReadyAt = Date.now();
+
+const locationLine = document.querySelector('.booking-location');
+if (locationLine && artistLocation) {
+  locationLine.textContent = artistLocation;
+}
+
+const directContact = document.querySelector('.direct-contact');
+const directEmailLink = document.querySelector('.direct-email');
+const directWaLink = document.querySelector('.direct-whatsapp');
+if (directContact && (bookingEmail || bookingWhatsapp)) {
+  if (bookingEmail && directEmailLink) {
+    directEmailLink.href = `mailto:${bookingEmail}?subject=${encodeURIComponent('Availability enquiry — Chinmay Goud (Bansuri)')}`;
+    directEmailLink.hidden = false;
+  }
+  if (bookingWhatsapp && directWaLink) {
+    const waText = encodeURIComponent('Hello Chinmay, I would like to check bansuri availability for an upcoming event.');
+    directWaLink.href = `https://wa.me/${bookingWhatsapp}?text=${waText}`;
+    directWaLink.hidden = false;
+  }
+  directContact.hidden = false;
+}
 
 if (form) {
   const submitBtn = form.querySelector('button[type="submit"]');
@@ -295,8 +318,8 @@ if (form) {
   const trap = form.querySelector('[name="company"]');
 
   if (bookingEndpoint) {
-    if (noteLine) noteLine.textContent = 'SENT DIRECTLY TO THE ARTIST — NEVER STORED ON THIS SITE';
-    if (successLine) successLine.textContent = 'The enquiry is on its way. The artist replies personally, usually within a day or two.';
+    if (noteLine) noteLine.textContent = 'SENDS DIRECTLY TO CHINMAY — PERSONAL REPLY WITH AVAILABILITY AND QUOTE DETAILS';
+    if (successLine) successLine.textContent = 'Your availability enquiry is on its way. Chinmay replies personally with date availability, format options, and quote details.';
   }
 
   const showError = (message) => {
@@ -322,6 +345,7 @@ if (form) {
       phone: value('phone'),
       venue: value('venue'),
       occasion: value('occasion'),
+      format: value('format'),
       date: value('date'),
       message: String(data.get('message') || '').trim().slice(0, MAX_MESSAGE),
     };
@@ -333,12 +357,13 @@ if (form) {
       `Email: ${fields.email}`,
       `Phone / WhatsApp: ${fields.phone || '—'}`,
       `Occasion: ${fields.occasion}`,
+      `Preferred format: ${fields.format || '—'}`,
       `Event date: ${fields.date || 'TBC'}`,
       `City & venue: ${fields.venue || '—'}`,
       '',
-      fields.message || '(No message)',
+      fields.message || '(No additional details)',
     ];
-    const subject = `Booking enquiry — ${fields.occasion} — ${fields.date || 'date TBC'}`;
+    const subject = `Availability enquiry — ${fields.occasion} — ${fields.date || 'date TBC'}`;
     return `mailto:${bookingEmail || ''}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(lines.join('\n'))}`;
   };
 
