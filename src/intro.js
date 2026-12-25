@@ -149,6 +149,7 @@ export function initIntro({ reduced, onDone }) {
   let featherSize = 260;
 
   let hazeGrad = null;
+  let revealGrad = null;
   let ambientMotes = [];
   let windBandMotes = [];
   let trail = [];
@@ -165,6 +166,7 @@ export function initIntro({ reduced, onDone }) {
   let exiting = false;
   let handedOff = false;
   let failSafeTimer = 0;
+  let fallbackTimer = 0;
   let removeTimer = 0;
   let lastEmitAt = -1;
 
@@ -238,15 +240,28 @@ export function initIntro({ reduced, onDone }) {
     // Precompute faint atmospheric haze centered quietly behind the path.
     hazeGrad = ctx.createRadialGradient(
       width * 0.46,
-      height * 0.48,
+      height * 0.45,
       Math.min(width, height) * 0.04,
       width * 0.46,
-      height * 0.48,
+      height * 0.45,
       Math.max(width, height) * 0.62,
     );
     hazeGrad.addColorStop(0, 'rgba(26, 62, 48, 0.24)');
     hazeGrad.addColorStop(0.55, 'rgba(12, 32, 24, 0.12)');
     hazeGrad.addColorStop(1, 'rgba(3, 8, 6, 0)');
+
+    // Precompute Beat-5 reflected dusk water light swelling gently at the pond horizon.
+    revealGrad = ctx.createRadialGradient(
+      width * 0.46,
+      height * 0.88,
+      Math.min(width, height) * 0.04,
+      width * 0.46,
+      height * 0.88,
+      Math.max(width, height) * 0.52,
+    );
+    revealGrad.addColorStop(0, 'rgba(42, 114, 98, 0.26)');
+    revealGrad.addColorStop(0.45, 'rgba(24, 68, 56, 0.12)');
+    revealGrad.addColorStop(1, 'rgba(3, 8, 6, 0)');
 
     // Beat 1: dim, slow drifting particles present from the first frame.
     const ambientCount = small ? 14 : 22;
@@ -317,10 +332,11 @@ export function initIntro({ reduced, onDone }) {
     const t = easeInOutSine(rawT);
     const margin = featherSize * 0.85 + 60;
     const x = lerp(-margin, width + margin, t);
-    // Gentle single lift and fall across the clearing.
+    // Gentle single lift and fall across the upper-middle clearing so the
+    // feather frames cleanly above/beside the intro title copy.
     const arc = -Math.sin(t * Math.PI) * height * 0.065;
-    const drift = Math.sin(t * TAU) * (small ? 6 : 10);
-    const y = height * 0.49 + arc + drift;
+    const drift = Math.sin(t * TAU) * (small ? 6 : 9);
+    const y = height * (small ? 0.44 : 0.42) + arc + drift;
     // Slightly smaller and softer at edges, subtly larger near center.
     const centerBell = Math.sin(t * Math.PI);
     const scale = 0.84 + centerBell * 0.2;
@@ -351,11 +367,14 @@ export function initIntro({ reduced, onDone }) {
   }
 
   function drawAmbient(p, elapsedSec) {
+    // Beat 1: faint haze and dim particles emerge slowly from near-black over ~450ms.
+    const emerge = smoothstep(p / 0.14);
     const fadeOut = 1 - smoothstep((p - 0.72) / 0.28);
-    if (fadeOut <= 0.01) return;
+    const env = emerge * fadeOut;
+    if (env <= 0.01) return;
 
     if (hazeGrad) {
-      ctx.globalAlpha = fadeOut;
+      ctx.globalAlpha = env;
       ctx.fillStyle = hazeGrad;
       ctx.fillRect(0, 0, width, height);
       ctx.globalAlpha = 1;
@@ -366,11 +385,21 @@ export function initIntro({ reduced, onDone }) {
       const x = ((m.x + m.vx * elapsedSec) % (width + 24)) - 12;
       const y = m.y + Math.sin(elapsedSec * 0.55 + m.phase) * 8 + m.vy * elapsedSec * 0.4;
       const twinkle = 0.65 + 0.35 * Math.sin(elapsedSec * 0.9 + m.phase);
-      const a = m.alpha * twinkle * fadeOut;
+      const a = m.alpha * twinkle * env;
       if (a <= 0.01) continue;
       ctx.fillStyle = swatch(m.color, a);
       ctx.fillRect(x, y, m.size, m.size);
     }
+  }
+
+  function drawPondLightReveal(p) {
+    if (!revealGrad || p < 0.62) return;
+    const swell = smoothstep((p - 0.62) / 0.24) * (1 - smoothstep((p - 0.86) / 0.14));
+    if (swell <= 0.01) return;
+    ctx.globalAlpha = swell;
+    ctx.fillStyle = revealGrad;
+    ctx.fillRect(0, 0, width, height);
+    ctx.globalAlpha = 1;
   }
 
   function drawWindBand(p, elapsedSec) {
@@ -379,7 +408,7 @@ export function initIntro({ reduced, onDone }) {
     if (bandEnv <= 0.01) return;
 
     const headX = lerp(-width * 0.15, width * 1.25, easeInOutSine(clamp((p - 0.08) / 0.86, 0, 1)));
-    const centerY = height * 0.49;
+    const centerY = height * (small ? 0.44 : 0.42);
 
     // Two subtle translucent mist ribbons behind the feather.
     ctx.save();
@@ -482,6 +511,7 @@ export function initIntro({ reduced, onDone }) {
     ctx.clearRect(0, 0, width, height);
 
     drawAmbient(p, elapsedSec);
+    drawPondLightReveal(p);
     drawWindBand(p, elapsedSec);
 
     const pose = featherPose(p);
@@ -524,6 +554,10 @@ export function initIntro({ reduced, onDone }) {
     if (failSafeTimer) {
       window.clearTimeout(failSafeTimer);
       failSafeTimer = 0;
+    }
+    if (fallbackTimer) {
+      window.clearTimeout(fallbackTimer);
+      fallbackTimer = 0;
     }
     if (frame) {
       cancelAnimationFrame(frame);
@@ -581,7 +615,8 @@ export function initIntro({ reduced, onDone }) {
   failSafeTimer = window.setTimeout(finish, 5200);
 
   // If the feather image hasn't loaded within 450ms (right as Beat 3 begins), draw fallback.
-  window.setTimeout(() => {
+  fallbackTimer = window.setTimeout(() => {
+    fallbackTimer = 0;
     if (!featherReady && !exiting) bakeFallbackFeather();
   }, 450);
 

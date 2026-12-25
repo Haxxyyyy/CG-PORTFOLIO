@@ -1140,27 +1140,29 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
       }
     }
 
-    /* ---- 7. Grass bank framing the pond shore ---- */
-    const bladeCount = isOutro ? (small ? 72 : 155) : small ? 185 : 440;
+    /* ---- 7. Subdued dusk grass bank framing the pond shore ---- */
+    const bladeCount = isOutro ? (small ? 64 : 130) : small ? 150 : 340;
     for (let index = 0; index < bladeCount; index += 1) {
-      const back = rand() < 0.42;
+      const back = rand() < 0.5;
       const x = (index / bladeCount) * w + (rand() - 0.5) * 24;
-      // Leave a natural dip where the pond opens so water reads cleanly
+      // Keep a calm low viewing window right in front of the still pond
       const distPond = Math.abs(x - pondGeo.cx) / Math.max(1, pondGeo.rx);
-      const nearPond = distPond < 0.86;
+      const nearPond = distPond < 0.94;
+      if (nearPond && rand() < 0.32) continue;
       const base = nearPond
-        ? h * (0.972 + rand() * 0.032)
-        : h * (0.94 + rand() * 0.06);
+        ? h * (0.976 + rand() * 0.028)
+        : h * (0.945 + rand() * 0.055);
       const height =
         h *
-        (0.032 + rand() * (isOutro ? 0.06 : 0.105)) *
-        (small ? 0.84 : 1) *
+        (0.028 + rand() * (isOutro ? 0.052 : 0.088)) *
+        (small ? 0.82 : 1) *
         (back ? 0.58 : 1) *
-        (nearPond ? 0.62 : 1);
-      const lean = (rand() - 0.5) * 48;
+        (nearPond ? 0.54 : 1);
+      const lean = (rand() - 0.5) * 44;
       const phase = rand() * TAU;
-      const steps = back ? 7 : 13;
-      const color = back ? 5 : rand() < 0.15 ? 5 : rand() < 0.58 ? 1 : 2;
+      const steps = back ? 7 : 12;
+      // Deeper dusk forest tones so the pond stays the calm focal anchor
+      const color = back ? 5 : rand() < 0.32 ? 5 : rand() < 0.82 ? 1 : 2;
       for (let step = 0; step < steps; step += 1) {
         const u = step / steps;
         const [sx, sy] = scatter(rand, -Math.PI / 2, 1, 28, diag * 0.3);
@@ -1170,12 +1172,12 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
           sx,
           sy,
           d: 0.22 + rand() * 0.24,
-          a: back ? 0.34 + rand() * 0.36 : 0.54 + rand() * 0.4,
+          a: back ? 0.26 + rand() * 0.28 : 0.38 + rand() * 0.32,
           c: color,
-          s: 1 + rand() * 1.7,
+          s: 1 + rand() * 1.5,
           ph: phase + u,
-          sp: 0.6 + rand() * 0.8,
-          wob: 0.8 + u * 3.2,
+          sp: 0.45 + rand() * 0.55,
+          wob: 0.55 + u * 2.2,
         });
       }
     }
@@ -1564,6 +1566,19 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
       ctx.fillStyle = state.pondSheen;
       ctx.fill();
     }
+
+    // Subtle inverted dark tree reflections clipped cleanly inside the still pond
+    if (silhouettes.length) {
+      ctx.clip();
+      ctx.fillStyle = 'rgba(6, 15, 11, 0.22)';
+      const sway = Math.sin(time * 0.22) * 3;
+      for (let i = 0; i < silhouettes.length; i += 1) {
+        const s = silhouettes[i];
+        const rxLocal = s.x - cx + sway * (i % 2 === 0 ? 1 : -0.7);
+        if (Math.abs(rxLocal) > rx * 1.15) continue;
+        ctx.fillRect(rxLocal - s.topW * 0.55, -rx * 0.95, s.topW * 1.1, rx * 1.9);
+      }
+    }
     ctx.restore();
 
     // Smooth dark mossy shore boulders
@@ -1625,7 +1640,7 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
 
     // Reeds flanking the pond banks
     for (const r of reeds) {
-      const sway = Math.sin(time * 0.62 + r.ph) * r.sway * (1 + energy * 0.5);
+      const sway = Math.sin(time * 0.42 + r.ph) * r.sway * (1 + energy * 0.45);
       ctx.fillStyle = SWATCH[r.c][Math.min(STEPS, Math.max(0, Math.round(r.a * STEPS)))];
       ctx.fillRect(r.x + sway, r.y, r.s, r.s * 1.4);
     }
@@ -1634,14 +1649,14 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
   function drawUnderstory(time) {
     const energy = state.audio;
     for (const f of flowers) {
-      const sway = Math.sin(time * 0.7 + f.ph) * f.sway * (1 + energy * 0.5);
-      const alpha = f.a * (0.85 + 0.15 * Math.sin(time * 1.1 + f.ph));
+      const sway = Math.sin(time * 0.46 + f.ph) * f.sway * (1 + energy * 0.45);
+      const alpha = f.a * (0.85 + 0.15 * Math.sin(time * 0.8 + f.ph));
       ctx.fillStyle = SWATCH[f.c][Math.min(STEPS, Math.max(0, Math.round(alpha * STEPS)))];
       ctx.fillRect(f.x + sway, f.y, f.s, f.s);
     }
     for (const frond of ferns) {
-      const sway = Math.sin(time * 0.5 + frond.ph) * frond.sway * (1 + energy * 0.5);
-      const alpha = frond.a * (0.8 + 0.2 * Math.sin(time * 0.8 + frond.ph));
+      const sway = Math.sin(time * 0.36 + frond.ph) * frond.sway * (1 + energy * 0.45);
+      const alpha = frond.a * (0.82 + 0.18 * Math.sin(time * 0.6 + frond.ph));
       ctx.fillStyle = SWATCH[frond.c][Math.min(STEPS, Math.max(0, Math.round(alpha * STEPS)))];
       ctx.fillRect(frond.x + sway, frond.y, frond.s * 1.5, frond.s);
     }
@@ -1653,7 +1668,7 @@ export function createScene(canvas, { reduced = false, mode = 'hero', audio = nu
       const p = grass[index];
       let local = 0;
       if (progress > p.d) local = smoothstep(clamp((progress - p.d) / 0.4, 0, 1));
-      const sway = Math.sin(time * 0.8 + p.ph) * p.wob * (1 + local * 2) * (1 + energy * 0.45);
+      const sway = Math.sin(time * 0.48 + p.ph) * p.wob * (1 + local * 2) * (1 + energy * 0.42);
       const alpha = clamp(p.a * (0.8 + 0.2 * Math.sin(time * p.sp + p.ph)) * (1 - local), 0, 1);
       if (alpha < 0.02) continue;
       const step = Math.min(STEPS, Math.max(0, Math.round(alpha * STEPS)));

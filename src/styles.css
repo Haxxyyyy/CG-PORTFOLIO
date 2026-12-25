@@ -240,26 +240,6 @@ h2 em {
   height: 100%;
 }
 
-/* Static feather for reduced-motion visitors: no canvas animation, still the image. */
-.intro-feather {
-  display: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  .intro-canvas {
-    display: none;
-  }
-  .intro-feather {
-    display: block;
-    position: absolute;
-    right: 4%;
-    top: 50%;
-    width: clamp(220px, 30vw, 440px);
-    transform: translateY(-50%);
-    opacity: 0.85;
-    pointer-events: none;
-  }
-}
-
 .intro-frame {
   position: relative;
   z-index: 2;
@@ -550,7 +530,7 @@ body:not(.is-ready) .hero-stage {
 .hero-copy {
   position: absolute;
   z-index: 6;
-  top: 16.5%;
+  top: clamp(88px, 13.5vh, 146px);
   left: var(--pad);
   width: min(640px, 54vw);
   text-shadow: 0 2px 30px rgba(7, 17, 13, 0.6);
@@ -561,10 +541,10 @@ body:not(.is-ready) .hero-stage {
   flex-direction: column;
   font-family: var(--serif);
   font-weight: 300;
-  font-size: clamp(3.3rem, 7.4vw, 7.4rem);
+  font-size: clamp(3.3rem, 7.2vw, 7.2rem);
   line-height: 0.95;
   letter-spacing: -0.015em;
-  margin: 22px 0 26px;
+  margin: 18px 0 20px;
 }
 .hero-title span,
 .hero-title em {
@@ -578,10 +558,10 @@ body:not(.is-ready) .hero-stage {
 
 .hero-sub {
   max-width: 46ch;
-  margin: 0 0 26px;
+  margin: 0 0 20px;
   color: var(--ivory-dim);
   font-size: clamp(0.96rem, 1.12vw, 1.05rem);
-  line-height: 1.85;
+  line-height: 1.82;
 }
 
 .hero-meta {
@@ -594,8 +574,8 @@ body:not(.is-ready) .hero-stage {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 20px 26px;
-  margin-top: 26px;
+  gap: 16px 26px;
+  margin-top: 20px;
 }
 .hero-link {
   padding: 6px 0;
@@ -679,11 +659,8 @@ body:not(.is-ready) .hero-scroll {
 .scene {
   position: relative;
   padding: clamp(92px, 13vh, 164px) var(--pad);
-  border-top: 1px solid rgba(169, 188, 142, 0.12);
-  background:
-    radial-gradient(90% 65% at 12% 18%, rgba(22, 61, 40, 0.22) 0%, rgba(7, 17, 13, 0) 68%),
-    radial-gradient(80% 55% at 88% 72%, rgba(22, 127, 120, 0.08) 0%, rgba(7, 17, 13, 0) 62%),
-    linear-gradient(180deg, rgba(7, 17, 13, 0.72) 0%, rgba(10, 25, 18, 0.56) 50%, rgba(7, 17, 13, 0.78) 100%);
+  border-top: 1px solid rgba(169, 188, 142, 0.1);
+  background: linear-gradient(180deg, rgba(7, 17, 13, 0.9) 0%, rgba(9, 22, 17, 0.82) 50%, rgba(7, 17, 13, 0.92) 100%);
   overflow: hidden;
 }
 .scene::before {
@@ -692,23 +669,27 @@ body:not(.is-ready) .hero-scroll {
   top: 0;
   left: 50%;
   transform: translateX(-50%);
-  width: min(460px, 68vw);
+  width: min(380px, 60vw);
   height: 1px;
   background: linear-gradient(
     90deg,
     rgba(217, 177, 101, 0) 0%,
-    rgba(116, 158, 96, 0.38) 28%,
-    rgba(217, 177, 101, 0.52) 50%,
-    rgba(116, 158, 96, 0.38) 72%,
+    rgba(116, 158, 96, 0.22) 28%,
+    rgba(217, 177, 101, 0.34) 50%,
+    rgba(116, 158, 96, 0.22) 72%,
     rgba(217, 177, 101, 0) 100%
   );
   pointer-events: none;
 }
-.scene:nth-of-type(even) {
+/* Resonant acts carry subtle dusk-water and canopy depth; reading acts stay quieter. */
+.listen,
+.reel,
+.instrument,
+.live {
   background:
-    radial-gradient(85% 60% at 86% 20%, rgba(22, 61, 40, 0.24) 0%, rgba(7, 17, 13, 0) 66%),
-    radial-gradient(75% 55% at 14% 78%, rgba(22, 127, 120, 0.09) 0%, rgba(7, 17, 13, 0) 62%),
-    linear-gradient(180deg, rgba(8, 20, 15, 0.74) 0%, rgba(12, 30, 22, 0.54) 50%, rgba(7, 17, 13, 0.78) 100%);
+    radial-gradient(82% 58% at 86% 18%, rgba(22, 61, 40, 0.2) 0%, rgba(7, 17, 13, 0) 64%),
+    radial-gradient(74% 52% at 14% 78%, rgba(22, 127, 120, 0.08) 0%, rgba(7, 17, 13, 0) 60%),
+    linear-gradient(180deg, rgba(7, 18, 14, 0.82) 0%, rgba(11, 27, 20, 0.68) 50%, rgba(7, 17, 13, 0.86) 100%);
 }
 
 .scene-head {
@@ -1626,7 +1607,7 @@ body:not(.is-ready) .hero-scroll {
   .plate--wide {
     margin-top: 0;
   }
-  .plate--feather {
+  .plate--study {
     height: 40vh;
   }
   .instrument-grid {
@@ -1690,25 +1671,31 @@ body:not(.is-ready) .hero-scroll {
     max-width: 190px;
   }
   .hero-copy {
-    top: 13.5%;
+    top: clamp(82px, 11.5vh, 116px);
   }
   .hero-title {
-    margin: 16px 0 20px;
+    margin: 14px 0 18px;
   }
   .hero-sub {
     font-size: 0.94rem;
   }
   .track {
     grid-template-columns: 48px minmax(0, 1fr) auto;
-    gap: 16px;
+    gap: 12px 16px;
     padding: 22px 0;
   }
   .track-play {
     width: 46px;
     height: 46px;
   }
-  .wave {
-    display: none;
+  .track-progress {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    min-height: 24px;
+  }
+  .track-time {
+    grid-column: 3;
+    grid-row: 1;
   }
   .track-info h3 {
     font-size: 1.4rem;
@@ -1722,7 +1709,7 @@ body:not(.is-ready) .hero-scroll {
   .plate--wide img {
     height: 30vh;
   }
-  .plate--feather {
+  .plate--study {
     height: 44vh;
   }
   .field-row {
@@ -1923,13 +1910,18 @@ body:not(.is-ready) .hero-scroll {
 /* ---------- Reduced motion ---------- */
 
 @media (prefers-reduced-motion: reduce) {
-  #intro {
+  #intro,
+  .forest-ambient {
     display: none !important;
   }
   html.is-locked,
   body.is-locked {
     overflow: auto !important;
     height: auto !important;
+  }
+  body:not(.is-ready) .masthead {
+    opacity: 1;
+    transform: none;
   }
   body:not(.is-ready) .hero-stage {
     opacity: 1;
@@ -1952,8 +1944,5 @@ body:not(.is-ready) .hero-scroll {
   body:not(.is-ready) .hero-scroll {
     opacity: 1;
     transform: none;
-  }
-  .intro {
-    transition-duration: 0.4s;
   }
 }
